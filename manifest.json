@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "palccod.daylog",
+  "name": "Daylog",
+  "version": "1.0.0",
+  "author": "palccod",
+  "license": "MIT",
+  "description": "Screen time tracker popup — today, week, and month views powered by ActivityWatch.",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Daylog",
+    "description": "Screen time dashboard with today, week, and month views",
+    "category": "Productivity",
+    "allowMultiple": false,
+    "defaultSection": "center"
+  }
+}
