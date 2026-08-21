@@ -233,6 +233,18 @@ KeyboardPanel {
                     }
                 }
 
+                // ----- Week loading placeholder -----
+                Text {
+                    visible: service
+                        && service.activeTab === 1
+                        && service.trackerOnline
+                        && service.weekData.tracker_online !== true
+                    text: "Loading week\u2026"
+                    color: Util.alpha(root.fg, 0.4)
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                }
+
                 // ===================== WEEK =====================
                 Column {
                     visible: service ? (service.activeTab === 1 && service.weekData.tracker_online === true) : false
@@ -307,6 +319,18 @@ KeyboardPanel {
                         barColorKey: "domain"
                         isDomainList: true
                     }
+                }
+
+                // ----- Month loading placeholder -----
+                Text {
+                    visible: service
+                        && service.activeTab === 2
+                        && service.trackerOnline
+                        && service.monthData.tracker_online !== true
+                    text: "Loading month\u2026"
+                    color: Util.alpha(root.fg, 0.4)
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
                 }
 
                 // ===================== MONTH =====================

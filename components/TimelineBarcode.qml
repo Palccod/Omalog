@@ -63,8 +63,6 @@ Item {
         return out
     }
 
-    onTimelineChanged: slotDataChanged()
-
     // Barcode
     Item {
         id: barcodeArea

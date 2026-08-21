@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.Ui
 import "Model.js" as Model
 
@@ -65,5 +66,13 @@ BarWidget {
         onPressed: function(buttonCode) {
             if (buttonCode === Qt.LeftButton) root.toggle()
         }
+    }
+
+    IpcHandler {
+        target: "palccod.daylog.panel"
+
+        function open(): void { root.open() }
+        function close(): void { root.close() }
+        function toggle(): void { root.toggle() }
     }
 }

@@ -28,22 +28,24 @@ Item {
         return m
     }
 
-    onHourlyChanged: maxDurationChanged()
-
     Item {
         id: chartArea
         width: parent.width
         height: root.chartHeight
 
         Repeater {
-            model: root.hourly.length > 0 ? root.hourly : 24
+            model: root.hourly.length > 0 ? root.hourly.length : 24
 
             Item {
                 required property int index
-                readonly property int hour: root.hourly.length > 0
-                    ? (Number(modelData.hour) || index) : index
-                readonly property real duration: root.hourly.length > 0
-                    ? (Number(modelData.duration) || 0) : 0
+                // Index into hourly directly: with required properties present,
+                // modelData is not injected into the delegate.
+                readonly property var entry: root.hourly[index] || {}
+                readonly property int hour: {
+                    var h = Number(entry.hour)
+                    return isNaN(h) ? index : h
+                }
+                readonly property real duration: Number(entry.duration) || 0
                 readonly property real barWidth: chartArea.width / 24
 
                 x: hour * barWidth

@@ -58,6 +58,12 @@ omarchy bar move palccod.daylog --section right
 - **Esc** closes the panel
 - The bar icon tooltip shows your active time so far today
 
+The panel can also be driven from the CLI / scripts:
+
+```sh
+omarchy shell palccod.daylog.panel toggle   # or open / close
+```
+
 ## How it works
 
 ```

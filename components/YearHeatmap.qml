@@ -35,8 +35,6 @@ Column {
         return m
     }
 
-    onHeatmapChanged: maxValueChanged()
-
     // Month labels row
     Item {
         visible: root.numWeeks > 0

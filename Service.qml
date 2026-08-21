@@ -69,6 +69,11 @@ Item {
             onStreamFinished: {
                 var result = Model.parseJson(text)
                 root.trackerOnline = !!result.online
+                // Prime the bar tooltip with today's active time right away.
+                if (root.trackerOnline && !root.hasData && !root.busy) {
+                    root.fetchQueue = ["today"]
+                    root.runNext()
+                }
             }
         }
         Component.onCompleted: running = true
@@ -137,7 +142,13 @@ Item {
     function onPanelOpened() {
         root.panelOpened = true
         statusProcess.running = true
-        if (!root.hasData) fetchAll()
+        fetchAll()
+    }
+
+    onActiveTabChanged: {
+        if (!panelOpened || busy) return
+        var data = activeTab === 0 ? todayData : activeTab === 1 ? weekData : monthData
+        if (!data || data.tracker_online !== true) fetchTab(activeTab)
     }
 
     function onPanelClosed() {

@@ -32,8 +32,6 @@ Column {
         return m
     }
 
-    onDaysChanged: maxTotalChanged()
-
     // Inline category legend (roots present this week, fixed order)
     Row {
         visible: root.legendRoots.length > 0
@@ -80,8 +78,6 @@ Column {
         }
         return out
     }
-
-    onDaysChanged: legendRootsChanged()
 
     // Day rows
     Column {
