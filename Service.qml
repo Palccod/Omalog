@@ -105,6 +105,20 @@ Item {
         }
     }
 
+    // --- Background refresh so the bar tooltip stays current even while
+    //     the panel is closed ---
+    Timer {
+        interval: 30000
+        repeat: true
+        running: root.trackerOnline
+        onTriggered: {
+            if (!root.busy) {
+                root.fetchQueue = ["today"]
+                root.runNext()
+            }
+        }
+    }
+
     // --- Functions ---
 
     function runNext() {

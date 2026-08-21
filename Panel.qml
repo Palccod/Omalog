@@ -13,8 +13,13 @@ KeyboardPanel {
 
     property var hostWidget: null
     property var daylogService: null
-    // bar and anchorItem are KeyboardPanel's own properties, populated by
-    // BarWidget.injectPanel() once the loader finishes.
+
+    // bar/anchorItem are REQUIRED properties on KeyboardPanel; without an
+    // inline initializer the Loader-created component fails instantly (and
+    // silently). Real values arrive via BarWidget.injectPanel() right after
+    // load — null until then.
+    bar: null
+    anchorItem: null
 
     readonly property var service: root.daylogService
         || (root.bar && root.bar.shell && typeof root.bar.shell.serviceFor === "function"
