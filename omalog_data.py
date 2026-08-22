@@ -55,8 +55,11 @@ def _get_conn() -> sqlite3.Connection:
 
 def _bucket_ids(prefix: str) -> list[int]:
     conn = _get_conn()
+    # Capped so a database stuffed with fake bucket rows can neither
+    # materialize an unbounded id list nor inflate the SQL placeholder count.
     rows = conn.execute(
-        "SELECT id FROM buckets WHERE name LIKE ?1", (prefix + "%",)
+        "SELECT id FROM buckets WHERE name LIKE ?1 ORDER BY id LIMIT ?2",
+        (prefix + "%", MAX_BUCKETS_PER_PREFIX),
     ).fetchall()
     return [r["id"] for r in rows]
 
@@ -179,6 +182,11 @@ MAX_PAYLOAD_BYTES = 2_000_000
 # Derived structures (flood, intersection, aggregation) are O(retained).
 MAX_RETAINED_EVENT_BUDGET = 32_000_000
 EVENT_OBJECT_OVERHEAD_BYTES = 512
+# Bucket discovery and intersection outputs are also bounded: a hostile
+# database full of fake bucket rows or alternating window/AFK overlaps must
+# not inflate the query string or multiply the intersect output.
+MAX_BUCKETS_PER_PREFIX = 32
+MAX_INTERSECT_OUTPUT_EVENTS = 200_000
 
 
 def _trunc(value: str, limit: int = MAX_LABEL_CHARS) -> str:
@@ -251,6 +259,8 @@ def _filter_period_intersect(
     out: list[dict] = []
     cursor = 0
     for ev in ev_sorted:
+        if len(out) >= MAX_INTERSECT_OUTPUT_EVENTS:
+            break
         ev_start = ev["timestamp_utc"]
         ev_end = ev_start + timedelta(seconds=ev["duration"])
         while cursor < len(filt_sorted):
@@ -270,6 +280,10 @@ def _filter_period_intersect(
             new_start = max(ev_start, fe_start)
             new_end = min(ev_end, fe_end)
             if new_end > new_start:
+                # Hard bound: hostile overlapping window/AFK rows must not
+                # turn this two-pointer sweep into quadratic output.
+                if len(out) >= MAX_INTERSECT_OUTPUT_EVENTS:
+                    return out
                 dur = (new_end - new_start).total_seconds()
                 out.append(
                     {
