@@ -1,4 +1,4 @@
-# Daylog for Omarchy
+# Omalog for Omarchy
 
 A screen-time dashboard for the Omarchy bar. Click the calendar icon and a popup
 panel shows where your time on this computer goes — which apps, which categories,
@@ -140,19 +140,7 @@ python3 daylog_data.py month    # 30-day stats + year heatmap
 
 MIT — see [LICENSE](./LICENSE).
 
-This plugin is fully standalone: none of its code is derived from or talks to
-the Daylog TUI. It is a from-scratch Quickshell/QML + Python reimplementation of
-the wonderful terminal app [Daylog](https://github.com/Manas-Kenge/Daylog) by
-**Manas-Kenge** — its data pipeline, KPI definitions, category rules, and visual
-language (the activity spectrum, category colors, the three-tab dashboard) are
-all reimplementations of that project's behavior. **Special thanks to
-Manas-Kenge for building Daylog and open-sourcing it** — without it this plugin
-would not exist.
-
-Plugin structure conventions follow the Omarchy plugin ecosystem, with
-[Sandman](https://github.com/lgse/sandman),
-[Omarchy-Spotify](https://github.com/stappmus/Omarchy-Spotify), and
-[omaconnect](https://github.com/jitendradara12/omaconnect) used as references.
+**Special thanks to Manas-Kenge for building Daylog**.
 
 Tracking itself is plain [ActivityWatch](https://activitywatch.net) (MPL-2.0),
 installed from your distro's packages or upstream releases — see
