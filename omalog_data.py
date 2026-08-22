@@ -71,10 +71,11 @@ def _events_in_range(
     placeholders = ",".join("?" * len(bids))
     # Resource ceilings: a hostile or corrupt database must not be able to
     # exhaust shell memory through this helper. The cursor is iterated lazily
-    # (no fetchall) with newest-first ordering, and item count, per-event
-    # size/duration, and the AGGREGATE retained-data budget are enforced as
-    # rows stream in — breaking out stops pulling rows at all, so nothing is
-    # materialized before it is counted against a budget.
+    # (no fetchall) with newest-first ordering; item count, per-event
+    # size/duration, and the aggregate retained-event budget — raw data plus
+    # a conservative per-object overhead — are enforced as rows stream in.
+    # Breaking out stops pulling rows at all, so nothing is materialized
+    # before it is charged against the budget.
     cur = conn.execute(
         f"SELECT id, starttime, endtime, data FROM events "
         f"WHERE bucketrow IN ({placeholders}) AND endtime >= ? AND starttime <= ? "
@@ -82,7 +83,7 @@ def _events_in_range(
         (*bids, start_ns, end_ns),
     )
     events: list[dict[str, Any]] = []
-    retained_data_bytes = 0
+    retained_budget = 0
     for r in cur:
         st_ns = max(r["starttime"], start_ns)
         et_ns = min(r["endtime"], end_ns)
@@ -102,9 +103,10 @@ def _events_in_range(
                 data = json.loads(raw_data)
             except (json.JSONDecodeError, TypeError):
                 data = {}
-        if retained_data_bytes + data_len > MAX_RETAINED_DATA_BYTES:
+        charge = EVENT_OBJECT_OVERHEAD_BYTES + data_len
+        if retained_budget + charge > MAX_RETAINED_EVENT_BUDGET:
             break
-        retained_data_bytes += data_len
+        retained_budget += charge
         events.append(
             {
                 "id": r["id"],
@@ -169,11 +171,14 @@ MAX_EVENT_DURATION_SECS = 86_400.0
 MAX_EVENT_DATA_BYTES = 16_384
 MAX_LABEL_CHARS = 100
 MAX_PAYLOAD_BYTES = 2_000_000
-# Aggregate budget for retained event data across one query. Enforced while
-# ingesting (newest events preferred), so every downstream structure — flood,
-# AFK intersection, aggregation, timeline — is bounded by construction rather
-# than trimmed after the fact.
-MAX_RETAINED_DATA_BYTES = 4_000_000
+# Aggregate budget for retained events across one query, enforced while
+# ingesting (newest events preferred). Every retained event is charged its
+# raw data size PLUS a conservative per-object overhead covering the dict,
+# datetime, isoformat string, and id — so the entire retained shape is
+# bounded, including events whose data is empty or was skipped as oversized.
+# Derived structures (flood, intersection, aggregation) are O(retained).
+MAX_RETAINED_EVENT_BUDGET = 32_000_000
+EVENT_OBJECT_OVERHEAD_BYTES = 512
 
 
 def _trunc(value: str, limit: int = MAX_LABEL_CHARS) -> str:
