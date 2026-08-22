@@ -53,6 +53,15 @@ anywhere with:
 omarchy bar move palccod.omalog --section right
 ```
 
+To update to the latest version whenever the plugin is pushed to:
+
+```sh
+omarchy plugin update palccod.omalog && omarchy restart shell
+```
+
+(The restart reloads the QML — updates to the tracking setup aren't tied to
+plugin updates; the script in step 2 is safe to re-run on its own.)
+
 **2. Set up tracking**
 
 The plugin is a viewer — it reads ActivityWatch's database but doesn't run the
