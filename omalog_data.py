@@ -70,18 +70,20 @@ def _events_in_range(
         return []
     placeholders = ",".join("?" * len(bids))
     # Resource ceilings: a hostile or corrupt database must not be able to
-    # exhaust shell memory through this helper. If a range somehow holds more
-    # than MAX_EVENTS_PER_QUERY rows, keep the newest ones; clamp absurd
-    # per-event durations; and skip rather than parse oversized event blobs.
-    rows = conn.execute(
+    # exhaust shell memory through this helper. The cursor is iterated lazily
+    # (no fetchall) with newest-first ordering, and item count, per-event
+    # size/duration, and the AGGREGATE retained-data budget are enforced as
+    # rows stream in — breaking out stops pulling rows at all, so nothing is
+    # materialized before it is counted against a budget.
+    cur = conn.execute(
         f"SELECT id, starttime, endtime, data FROM events "
         f"WHERE bucketrow IN ({placeholders}) AND endtime >= ? AND starttime <= ? "
         f"ORDER BY starttime DESC LIMIT {MAX_EVENTS_PER_QUERY}",
         (*bids, start_ns, end_ns),
-    ).fetchall()
-    rows.reverse()
+    )
     events: list[dict[str, Any]] = []
-    for r in rows:
+    retained_data_bytes = 0
+    for r in cur:
         st_ns = max(r["starttime"], start_ns)
         et_ns = min(r["endtime"], end_ns)
         if et_ns <= st_ns:
@@ -93,11 +95,16 @@ def _events_in_range(
         raw_data = r["data"] or ""
         if len(raw_data) > MAX_EVENT_DATA_BYTES:
             data = {}
+            data_len = 0
         else:
+            data_len = len(raw_data)
             try:
                 data = json.loads(raw_data)
             except (json.JSONDecodeError, TypeError):
                 data = {}
+        if retained_data_bytes + data_len > MAX_RETAINED_DATA_BYTES:
+            break
+        retained_data_bytes += data_len
         events.append(
             {
                 "id": r["id"],
@@ -107,6 +114,7 @@ def _events_in_range(
                 "data": data,
             }
         )
+    events.reverse()
     return events
 
 
@@ -161,6 +169,11 @@ MAX_EVENT_DURATION_SECS = 86_400.0
 MAX_EVENT_DATA_BYTES = 16_384
 MAX_LABEL_CHARS = 100
 MAX_PAYLOAD_BYTES = 2_000_000
+# Aggregate budget for retained event data across one query. Enforced while
+# ingesting (newest events preferred), so every downstream structure — flood,
+# AFK intersection, aggregation, timeline — is bounded by construction rather
+# than trimmed after the fact.
+MAX_RETAINED_DATA_BYTES = 4_000_000
 
 
 def _trunc(value: str, limit: int = MAX_LABEL_CHARS) -> str:
