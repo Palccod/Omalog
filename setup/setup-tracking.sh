@@ -21,7 +21,7 @@ LOCAL_BIN="$HOME/.local/bin"
 UNITS_DIR="$HOME/.config/systemd/user"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-say() { printf '\033[1;36m[daylog]\033[0m %s\n' "$*"; }
+say() { printf '\033[1;36m[omalog]\033[0m %s\n' "$*"; }
 
 # --- 1. aw-server-rust via AUR -------------------------------------------------
 
@@ -34,6 +34,7 @@ else
         exit 1
     fi
     say "installing activitywatch-bin from AUR (needs your sudo password)..."
+    say "note: the build may print 'gdb-add-index' / 'No debugging symbols' warnings — they come from the optional -debug package split and are harmless."
     yay -S --needed activitywatch-bin
 fi
 
