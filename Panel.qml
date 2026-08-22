@@ -148,7 +148,7 @@ KeyboardPanel {
                         Text {
                             width: parent.width
                             wrapMode: Text.WordWrap
-                            text: "Daylog reads ActivityWatch's local database. Install ActivityWatch (with aw-server-rust) and let it collect data \u2014 then reopen this panel."
+                            text: "Daylog reads ActivityWatch's local database. Run daylog/setup/setup-tracking.sh to install the tracker (activitywatch-bin from the AUR + awatcher), then reopen this panel. Add the ActivityWatch Web Extension in your browser for domain tracking."
                             color: Util.alpha(root.fg, 0.6)
                             font.family: root.fontFamily
                             font.pixelSize: Style.font.bodySmall

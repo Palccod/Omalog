@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Sets up the ActivityWatch tracking backend this plugin reads from:
+#
+#   1. aw-server-rust  — from the AUR `activitywatch-bin` package
+#   2. awatcher        — prebuilt window/AFK watcher for Wayland, from
+#                        https://github.com/2e3s/awatcher/releases (the AUR
+#                        aw-awatcher package currently fails to build)
+#
+# Then installs and enables two systemd user services. Safe to re-run.
+# Existing tracking data in ~/.local/share/activitywatch is untouched.
+
+set -euo pipefail
+
+AWATCHER_VERSION="0.4.0"
+SERVER_BIN="/opt/activitywatch/aw-server-rust/aw-server-rust"
+LOCAL_BIN="$HOME/.local/bin"
+UNITS_DIR="$HOME/.config/systemd/user"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+say() { printf '\033[1;36m[daylog]\033[0m %s\n' "$*"; }
+
+# --- 1. aw-server-rust via AUR -------------------------------------------------
+
+if [[ -x "$SERVER_BIN" ]]; then
+    say "aw-server-rust already installed ($("$SERVER_BIN" --version 2>/dev/null || echo present))"
+else
+    if ! command -v yay >/dev/null 2>&1; then
+        say "yay (or another AUR helper) is required to install activitywatch-bin."
+        say "Install it, or build aw-server-rust from https://github.com/ActivityWatch/aw-server-rust"
+        exit 1
+    fi
+    say "installing activitywatch-bin from AUR (needs your sudo password)..."
+    yay -S --needed activitywatch-bin
+fi
+
+# --- 2. awatcher release binary -------------------------------------------------
+
+if [[ -x "$LOCAL_BIN/aw-awatcher" && "$("$LOCAL_BIN/aw-awatcher" --version 2>/dev/null || true)" == *"$AWATCHER_VERSION"* ]]; then
+    say "aw-awatcher $AWATCHER_VERSION already installed"
+else
+    say "downloading awatcher v$AWATCHER_VERSION..."
+    mkdir -p "$LOCAL_BIN"
+    tmp="$(mktemp -d)"
+    curl -fsSL -o "$tmp/aw-awatcher.zip" \
+        "https://github.com/2e3s/awatcher/releases/download/v$AWATCHER_VERSION/aw-awatcher.zip"
+    unzip -o -q "$tmp/aw-awatcher.zip" -d "$tmp"
+    install -m 755 "$tmp/aw-awatcher" "$LOCAL_BIN/aw-awatcher"
+    rm -rf "$tmp"
+    say "installed $LOCAL_BIN/aw-awatcher ($("$LOCAL_BIN/aw-awatcher" --version))"
+fi
+
+# --- 3. systemd user services ----------------------------------------------------
+
+mkdir -p "$UNITS_DIR"
+install -m 644 "$SCRIPT_DIR/aw-server-rust.service" "$UNITS_DIR/aw-server-rust.service"
+install -m 644 "$SCRIPT_DIR/aw-awatcher.service" "$UNITS_DIR/aw-awatcher.service"
+systemctl --user daemon-reload
+systemctl --user enable --now aw-server-rust.service aw-awatcher.service
+
+say "tracking is running. The database lives in"
+say "  ~/.local/share/activitywatch/aw-server-rust/sqlite.db"
+say "Optional: install the ActivityWatch Web Extension in your browser for domain tracking."

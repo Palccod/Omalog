@@ -1,0 +1,18 @@
+[Unit]
+Description=ActivityWatch window/AFK watcher for Wayland (awatcher)
+Documentation=https://github.com/2e3s/awatcher
+After=aw-server-rust.service
+Requires=aw-server-rust.service
+
+# awatcher exits with code 0 when the server isn't listening yet (common at
+# login: After= only waits for the server's ExecStart, not for the socket),
+# so on-failure would never restart it. Always-restart instead.
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/aw-awatcher
+Restart=always
+RestartSec=5
+StartLimitBurst=0
+
+[Install]
+WantedBy=default.target

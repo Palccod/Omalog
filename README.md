@@ -32,16 +32,30 @@ every 5 s, week/month every 30 s).
 ## Requirements
 
 - [Omarchy](https://omarchy.org) (Quickshell-based shell)
-- [ActivityWatch](https://activitywatch.net) running with **aw-server-rust**
-  and a window watcher (awatcher is the usual one on Omarchy). The database is
-  expected at `~/.local/share/activitywatch/aw-server-rust/sqlite.db`. If the
-  tracker isn't detected, the panel tells you instead of showing empty graphs.
 - Python 3 (stdlib only — no pip packages)
+- **[ActivityWatch](https://activitywatch.net) tracking**, which this plugin
+  reads but does not run itself:
+  - `aw-server-rust` — install `activitywatch-bin` from the AUR
+  - `awatcher` — window/AFK watcher for Wayland, prebuilt binary from
+    [2e3s/awatcher releases](https://github.com/2e3s/awatcher/releases)
+
+  The one-command setup installs both and enables their systemd user
+  services:
+
+  ```sh
+  git clone https://github.com/Palccod/daylog.git
+  daylog/setup/setup-tracking.sh
+  ```
+
+  It is safe to re-run and never touches existing tracking data (the
+  database lives at `~/.local/share/activitywatch/aw-server-rust/sqlite.db`).
+- **Optional:** the [ActivityWatch Web Extension](https://activitywatch.net/downloads/#extensions)
+  in your browser — without it the "Top Domains" lists stay empty.
 
 ## Install
 
 ```sh
-omarchy plugin add https://github.com/palccod/daylog-omarchy.git --enable
+omarchy plugin add https://github.com/Palccod/daylog.git --enable
 ```
 
 Then find "Daylog" in your bar (default section: center). Move it with:
@@ -78,6 +92,8 @@ daylog_data.py           reads the ActivityWatch SQLite DB and runs the
 components/              TabBar, KpiStrip, SectionLabel, TopList,
                          TimelineBarcode, HourlyChart, StackedWeekBars,
                          YearHeatmap
+setup/                   optional one-command setup of the ActivityWatch
+                         tracking backend (systemd units + install script)
 ```
 
 The data pipeline is a faithful port of Daylog's Rust one: window events are
@@ -93,7 +109,7 @@ ActivityWatch Web Extension for your browser.
 Clone straight into the plugins dir and iterate — changes hot-reload:
 
 ```sh
-git clone https://github.com/palccod/daylog-omarchy.git \
+git clone https://github.com/Palccod/daylog.git \
   ~/.config/omarchy/plugins/palccod.daylog
 omarchy plugin validate ~/.config/omarchy/plugins/palccod.daylog
 omarchy-shell shell rescanPlugins
@@ -112,18 +128,21 @@ python3 daylog_data.py month    # 30-day stats + year heatmap
 
 MIT — see [LICENSE](./LICENSE).
 
-This plugin is a from-scratch Quickshell/QML + Python reimplementation of the
-wonderful terminal app [Daylog](https://github.com/Manas-Kenge/Daylog) by
+This plugin is fully standalone: none of its code is derived from or talks to
+the Daylog TUI. It is a from-scratch Quickshell/QML + Python reimplementation of
+the wonderful terminal app [Daylog](https://github.com/Manas-Kenge/Daylog) by
 **Manas-Kenge** — its data pipeline, KPI definitions, category rules, and visual
 language (the activity spectrum, category colors, the three-tab dashboard) are
-all ported from that project. **Special thanks to Manas-Kenge for building
-Daylog and open-sourcing it** — without it this plugin would not exist.
+all reimplementations of that project's behavior. **Special thanks to
+Manas-Kenge for building Daylog and open-sourcing it** — without it this plugin
+would not exist.
 
 Plugin structure conventions follow the Omarchy plugin ecosystem, with
 [Sandman](https://github.com/lgse/sandman),
 [Omarchy-Spotify](https://github.com/stappmus/Omarchy-Spotify), and
 [omaconnect](https://github.com/jitendradara12/omaconnect) used as references.
 
-Daylog (the original) downloads `aw-server-rust` and `aw-awatcher` from the
-ActivityWatch project (MPL-2.0); this plugin reads that same server's database
-but bundles no ActivityWatch code.
+Tracking itself is plain [ActivityWatch](https://activitywatch.net) (MPL-2.0),
+installed from your distro's packages or upstream releases — see
+[Requirements](#requirements). Nothing ActivityWatch-related is bundled with or
+downloaded by this plugin.

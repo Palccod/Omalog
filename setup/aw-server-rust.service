@@ -1,0 +1,13 @@
+[Unit]
+Description=ActivityWatch server (aw-server-rust)
+Documentation=https://github.com/ActivityWatch/aw-server-rust
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/opt/activitywatch/aw-server-rust/aw-server-rust --port 5600
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
