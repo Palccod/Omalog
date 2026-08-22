@@ -27,12 +27,14 @@ Item {
         Column {
             spacing: 1
             Text {
+                textFormat: Text.PlainText
                 text: "ACTIVE"
                 color: Util.alpha(root.fg, 0.4)
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
             }
             Text {
+                textFormat: Text.PlainText
                 text: Model.formatDuration(kpiData.active_secs || 0)
                 color: root.fg
                 font.family: root.fontFamily
@@ -45,12 +47,14 @@ Item {
         Column {
             spacing: 1
             Text {
+                textFormat: Text.PlainText
                 text: "LONGEST"
                 color: Util.alpha(root.fg, 0.4)
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
             }
             Text {
+                textFormat: Text.PlainText
                 text: {
                     var ls = kpiData.longest_stretch
                     if (!ls || !ls.seconds) return "\u2014"
@@ -68,12 +72,14 @@ Item {
             visible: root.showWindow
             spacing: 1
             Text {
+                textFormat: Text.PlainText
                 text: "BEST WINDOW"
                 color: Util.alpha(root.fg, 0.4)
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
             }
             Text {
+                textFormat: Text.PlainText
                 text: {
                     var bw = kpiData.best_window
                     if (!bw || !bw.seconds) return "\u2014"
@@ -91,12 +97,14 @@ Item {
             visible: root.showPattern
             spacing: 1
             Text {
+                textFormat: Text.PlainText
                 text: "PATTERN"
                 color: Util.alpha(root.fg, 0.4)
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
             }
             Text {
+                textFormat: Text.PlainText
                 text: Model.formatPatternShift(kpiData.pattern_shift) || "\u2014"
                 color: root.fg
                 font.family: root.fontFamily

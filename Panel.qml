@@ -111,6 +111,7 @@ KeyboardPanel {
                     Item { width: Style.space(4); height: 1 }
 
                     Text {
+                        textFormat: Text.PlainText
                         anchors.verticalCenter: parent.verticalCenter
                         visible: service ? (service.lastError !== "" && service.trackerOnline) : false
                         text: "\u26a0 " + (service ? service.lastError : "")
@@ -137,6 +138,7 @@ KeyboardPanel {
                         spacing: Style.space(4)
 
                         Text {
+                            textFormat: Text.PlainText
                             width: parent.width
                             text: "ActivityWatch not detected"
                             color: root.fg
@@ -146,6 +148,7 @@ KeyboardPanel {
                         }
 
                         Text {
+                            textFormat: Text.PlainText
                             width: parent.width
                             wrapMode: Text.WordWrap
                             text: "Omalog reads ActivityWatch's local database. Run omalog/setup/setup-tracking.sh (inside the plugin folder) to install the tracker (activitywatch-bin from the AUR + awatcher), then reopen this panel. Add the ActivityWatch Web Extension in your browser for domain tracking."
@@ -158,6 +161,7 @@ KeyboardPanel {
 
                 // ----- Loading state -----
                 Text {
+                    textFormat: Text.PlainText
                     visible: !service || (!service.hasData && service.busy)
                     text: "Loading\u2026"
                     color: Util.alpha(root.fg, 0.4)
@@ -240,6 +244,7 @@ KeyboardPanel {
 
                 // ----- Week loading placeholder -----
                 Text {
+                    textFormat: Text.PlainText
                     visible: service
                         && service.activeTab === 1
                         && service.trackerOnline
@@ -328,6 +333,7 @@ KeyboardPanel {
 
                 // ----- Month loading placeholder -----
                 Text {
+                    textFormat: Text.PlainText
                     visible: service
                         && service.activeTab === 2
                         && service.trackerOnline
@@ -425,6 +431,7 @@ KeyboardPanel {
         spacing: 1
 
         Text {
+            textFormat: Text.PlainText
             text: pair.label
             color: Util.alpha(root.fg, 0.4)
             font.family: root.fontFamily
@@ -432,6 +439,7 @@ KeyboardPanel {
         }
 
         Text {
+            textFormat: Text.PlainText
             text: pair.value
             color: root.fg
             font.family: root.fontFamily

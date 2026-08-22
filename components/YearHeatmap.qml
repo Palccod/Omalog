@@ -45,6 +45,7 @@ Column {
             model: root.monthLabels
 
             Text {
+                textFormat: Text.PlainText
                 required property int index
                 required property var modelData
                 x: root.gutterWidth + modelData[0] * (root.cellSize + root.cellGap)
@@ -70,6 +71,7 @@ Column {
 
                 // Weekday markers on Mon / Wed / Fri
                 Text {
+                    textFormat: Text.PlainText
                     visible: dayRow.index === 1 || dayRow.index === 3 || dayRow.index === 5
                     width: root.gutterWidth - root.cellGap
                     text: dayRow.index === 1 ? "M"
@@ -116,6 +118,7 @@ Column {
         topPadding: Style.space(2)
 
         Text {
+            textFormat: Text.PlainText
             anchors.verticalCenter: parent.verticalCenter
             text: "less"
             color: Util.alpha(root.fg, 0.35)
@@ -144,6 +147,7 @@ Column {
         }
 
         Text {
+            textFormat: Text.PlainText
             anchors.verticalCenter: parent.verticalCenter
             text: "more"
             color: Util.alpha(root.fg, 0.35)

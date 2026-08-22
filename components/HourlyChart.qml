@@ -78,6 +78,7 @@ Item {
             model: [0, 6, 12, 18, 23]
 
             Text {
+                textFormat: Text.PlainText
                 required property int index
                 required property var modelData
                 x: Math.min(axisArea.width - implicitWidth,

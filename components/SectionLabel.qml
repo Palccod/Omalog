@@ -5,6 +5,7 @@ import qs.Ui
 
 // Uppercase, dim, bold section header.
 Text {
+    textFormat: Text.PlainText
     id: root
 
     property var bar: null

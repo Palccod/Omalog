@@ -48,6 +48,7 @@ Row {
             }
 
             Text {
+                textFormat: Text.PlainText
                 id: tabText
                 anchors.centerIn: parent
                 text: modelData

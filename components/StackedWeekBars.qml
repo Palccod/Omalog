@@ -53,6 +53,7 @@ Column {
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     anchors.verticalCenter: parent.verticalCenter
                     text: modelData
                     color: Util.alpha(root.fg, 0.55)
@@ -99,6 +100,7 @@ Column {
 
                 // Weekday label
                 Text {
+                    textFormat: Text.PlainText
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     width: root.labelWidth
@@ -111,6 +113,7 @@ Column {
 
                 // Duration
                 Text {
+                    textFormat: Text.PlainText
                     anchors.left: parent.left
                     anchors.leftMargin: root.labelWidth
                     anchors.verticalCenter: parent.verticalCenter
@@ -165,6 +168,7 @@ Column {
 
                     // Zero-activity dot
                     Text {
+                        textFormat: Text.PlainText
                         visible: !isFuture && total <= 0
                         text: "\u00b7"
                         color: Util.alpha(root.fg, 0.35)
@@ -176,6 +180,7 @@ Column {
 
                 // Peak annotation
                 Text {
+                    textFormat: Text.PlainText
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     width: root.peakWidth

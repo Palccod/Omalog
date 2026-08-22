@@ -26,6 +26,7 @@ Column {
 
     // Loading state
     Text {
+        textFormat: Text.PlainText
         visible: root.items.length === 0
         text: "No data yet"
         color: Util.alpha(root.fg, 0.3)
@@ -54,6 +55,7 @@ Column {
 
             // Rank number
             Text {
+                textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
                 text: (index + 1) + "."
                 color: Util.alpha(root.fg, 0.3)
@@ -64,6 +66,7 @@ Column {
 
             // Name (takes the remaining width)
             Text {
+                textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
                 text: {
                     if (root.isDomainList) return item.domain || ""
@@ -80,6 +83,7 @@ Column {
 
             // Duration
             Text {
+                textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
                 text: Model.formatDurationShort(itemSecs)
                 color: root.fg
