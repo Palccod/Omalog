@@ -160,10 +160,31 @@ MAX_EVENTS_PER_QUERY = 200_000
 MAX_EVENT_DURATION_SECS = 86_400.0
 MAX_EVENT_DATA_BYTES = 16_384
 MAX_LABEL_CHARS = 100
+MAX_PAYLOAD_BYTES = 2_000_000
 
 
 def _trunc(value: str, limit: int = MAX_LABEL_CHARS) -> str:
     return value if len(value) <= limit else value[: limit - 1] + "\u2026"
+
+
+def _bound_payload(payload: dict) -> dict:
+    """Cap the serialized size handed to the shell.
+
+    Degradation is graceful: if a (pathological) payload exceeds the cap,
+    drop the heaviest detail first (the today timeline), then fail with a
+    tiny error payload instead of an unbounded document.
+    """
+    if len(json.dumps(payload, cls=_Encoder)) <= MAX_PAYLOAD_BYTES:
+        return payload
+    trimmed = dict(payload)
+    if "timeline" in trimmed:
+        trimmed["timeline"] = trimmed["timeline"][-2000:]
+        if len(json.dumps(trimmed, cls=_Encoder)) <= MAX_PAYLOAD_BYTES:
+            return trimmed
+    return {
+        "error": "payload too large",
+        "tracker_online": bool(payload.get("tracker_online", True)),
+    }
 
 
 def _sort_by_timestamp(events: list[dict]) -> list[dict]:
@@ -996,6 +1017,7 @@ def main() -> int:
     except Exception as exc:
         result = {"error": str(exc)}
 
+    result = _bound_payload(result)
     json.dump(result, sys.stdout, cls=_Encoder, separators=(",", ":"))
     print()  # trailing newline
     return 0

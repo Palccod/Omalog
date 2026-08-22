@@ -17,6 +17,9 @@ Item {
     property bool panelOpened: false
     property int activeTab: 0
 
+    // Rolling tail of helper stderr, capped during collection.
+    property string stderrTail: ""
+
     // --- Data objects (raw JSON payloads from omalog_data.py) ---
     property var todayData: ({})
     property var weekData: ({})
@@ -34,18 +37,38 @@ Item {
     readonly property bool busy: queryProcess.running
     readonly property bool hasData: todayData.tracker_online === true
 
+    // Data sinks accumulate stdout through SplitParser so the size cap is
+    // enforced WHILE data arrives, not after the stream has been buffered.
+    // On overflow the helper is killed and the fetch degrades to an error.
     Process {
         id: queryProcess
         command: ["python3", root.helperPath, root.pendingCommand]
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                // Last-resort bound: the helper enforces its own ceilings, so
-                // anything larger than this is treated as hostile output
-                // rather than buffered and parsed.
-                var result = text.length > 4000000
-                    ? { error: "payload too large", online: false }
-                    : Model.parseJson(text)
+
+        property string collected: ""
+        property bool overflowed: false
+
+        stdout: SplitParser {
+            onRead: function(chunk) {
+                if (queryProcess.overflowed) return
+                queryProcess.collected += chunk
+                if (queryProcess.collected.length > 4000000) {
+                    queryProcess.overflowed = true
+                    queryProcess.collected = ""
+                    queryProcess.running = false
+                }
+            }
+        }
+        stderr: SplitParser {
+            onRead: function(chunk) {
+                root.stderrTail = (root.stderrTail + chunk).slice(-300)
+            }
+        }
+
+        onExited: {
+            if (queryProcess.overflowed) {
+                root.lastError = "payload too large"
+            } else {
+                var result = Model.parseJson(queryProcess.collected)
                 if (result.error) {
                     root.lastError = String(result.error)
                     if (result.online === false) root.trackerOnline = false
@@ -53,35 +76,43 @@ Item {
                     root.lastError = ""
                     root.applyResult(root.pendingCommand, result)
                 }
-                Qt.callLater(root.runNext)
             }
-        }
-        stderr: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                if (text) {
-                    root.lastError = String(text).trim().substring(0, 200)
-                }
-            }
+            queryProcess.collected = ""
+            queryProcess.overflowed = false
+            Qt.callLater(root.runNext)
         }
     }
 
     Process {
         id: statusProcess
         command: ["python3", root.helperPath, "status"]
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                var result = text.length > 65536
-                    ? { online: false }
-                    : Model.parseJson(text)
-                root.trackerOnline = !!result.online
-                // Prime the bar tooltip with today's active time right away.
-                if (root.trackerOnline && !root.hasData && !root.busy) {
-                    root.fetchQueue = ["today"]
-                    root.runNext()
+
+        property string collected: ""
+        property bool overflowed: false
+
+        stdout: SplitParser {
+            onRead: function(chunk) {
+                if (statusProcess.overflowed) return
+                statusProcess.collected += chunk
+                if (statusProcess.collected.length > 65536) {
+                    statusProcess.overflowed = true
+                    statusProcess.collected = ""
+                    statusProcess.running = false
                 }
             }
+        }
+
+        onExited: {
+            var result = statusProcess.overflowed
+                ? {} : Model.parseJson(statusProcess.collected)
+            root.trackerOnline = !!result.online
+            // Prime the bar tooltip with today's active time right away.
+            if (root.trackerOnline && !root.hasData && !root.busy) {
+                root.fetchQueue = ["today"]
+                root.runNext()
+            }
+            statusProcess.collected = ""
+            statusProcess.overflowed = false
         }
         Component.onCompleted: running = true
     }
@@ -132,6 +163,7 @@ Item {
         if (queryProcess.running) return
         if (fetchQueue.length === 0) return
         pendingCommand = fetchQueue.shift()
+        stderrTail = ""
         queryProcess.running = true
     }
 
