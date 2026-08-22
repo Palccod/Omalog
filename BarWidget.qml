@@ -59,7 +59,7 @@ BarWidget {
             if (!root.omalogService) return "Omalog"
             var d = root.omalogService.todayData
             if (d && d.active_secs) {
-                return "Daylog \u00b7 " + Model.formatDuration(d.active_secs) + " active today"
+                return "Omalog \u00b7 " + Model.formatDuration(d.active_secs) + " active today"
             }
             return "Omalog"
         }
