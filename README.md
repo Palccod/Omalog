@@ -29,48 +29,63 @@ Tabs are clickable, and also respond to <kbd>1</kbd>–<kbd>3</kbd> and
 <kbd>←</kbd>/<kbd>→</kbd>. Data refreshes live while the panel is open (today
 every 5 s, week/month every 30 s).
 
-## Requirements
+## Getting started
 
-- [Omarchy](https://omarchy.org) (Quickshell-based shell)
-- Python 3 (stdlib only — no pip packages)
-- **[ActivityWatch](https://activitywatch.net) tracking**, which this plugin
-  reads but does not run itself:
-  - `aw-server-rust` — install `activitywatch-bin` from the AUR
-  - `awatcher` — window/AFK watcher for Wayland, prebuilt binary from
-    [2e3s/awatcher releases](https://github.com/2e3s/awatcher/releases)
+You need [Omarchy](https://omarchy.org) (Quickshell-based shell) and Python 3.
+An AUR helper (`yay`/`paru`) is only needed for the tracking setup in step 2.
 
-  The one-command setup installs both and enables their systemd user
-  services:
-
-  ```sh
-  git clone https://github.com/Palccod/daylog.git
-  daylog/setup/setup-tracking.sh
-  ```
-
-  It is safe to re-run and never touches existing tracking data (the
-  database lives at `~/.local/share/activitywatch/aw-server-rust/sqlite.db`).
-- **Optional:** the [ActivityWatch Web Extension](https://activitywatch.net/downloads/#extensions)
-  in your browser — without it the "Top Domains" lists stay empty.
-
-## Install
+**1. Install the plugin**
 
 ```sh
 omarchy plugin add https://github.com/Palccod/daylog.git --enable
 ```
 
-Then find "Daylog" in your bar (default section: center). Move it with:
+The calendar icon appears in your bar's center section. If it doesn't show up
+right away, restart the shell once (`omarchy restart shell`). Move the widget
+anywhere with:
 
 ```sh
 omarchy bar move palccod.daylog --section right
 ```
 
-## Usage
+**2. Set up tracking**
+
+The plugin is a viewer — it reads ActivityWatch's database but doesn't run the
+tracker itself.
+
+- Already running ActivityWatch (`aw-server-rust` + a window watcher)? You're
+  done — the plugin reads the standard database path and just works.
+- Starting from scratch? Run the setup script that shipped inside the plugin
+  install (no extra clone needed):
+
+  ```sh
+  ~/.config/omarchy/plugins/palccod.daylog/setup/setup-tracking.sh
+  ```
+
+  It installs `activitywatch-bin` from the AUR (asks for your sudo password)
+  and the [awatcher](https://github.com/2e3s/awatcher) window/AFK watcher for
+  Wayland, then enables their systemd user services. Tracking starts within
+  seconds; the database lives at
+  `~/.local/share/activitywatch/aw-server-rust/sqlite.db`. The script is safe
+  to re-run and never touches existing data.
+
+If you open the panel before tracking exists, it shows a banner with this
+exact command — you can't get lost.
+
+**3. Optional: browser extension**
+
+For the "Top Domains" lists to fill in, install the
+[ActivityWatch Web Extension](https://activitywatch.net/downloads/#extensions)
+in your browser. It connects to the local server automatically — no config.
+Everything else works without it.
+
+**4. Use it**
 
 - **Left-click** the bar icon to open/close the panel
 - **1 / 2 / 3** jump to Today / Week / Month
-- **← / →** cycle tabs
-- **Esc** closes the panel
-- The bar icon tooltip shows your active time so far today
+- **← / →** cycle tabs, **Esc** closes, **Tab** hops between Omarchy panels
+- Hovering the bar icon shows your active time so far today (refreshes every
+  30 s)
 
 The panel can also be driven from the CLI / scripts:
 
@@ -100,9 +115,6 @@ The data pipeline is a faithful port of Daylog's Rust one: window events are
 flooded with a 5-second pulse, intersected with non-AFK periods, categorized by
 regex rules (Work / Media / Comms / Browsing / …), and aggregated into apps,
 categories, and domains. Queries are read-only against the SQLite file.
-
-To use a browser-extension web watcher (for the domains lists), install the
-ActivityWatch Web Extension for your browser.
 
 ## Developing
 
@@ -144,5 +156,5 @@ Plugin structure conventions follow the Omarchy plugin ecosystem, with
 
 Tracking itself is plain [ActivityWatch](https://activitywatch.net) (MPL-2.0),
 installed from your distro's packages or upstream releases — see
-[Requirements](#requirements). Nothing ActivityWatch-related is bundled with or
-downloaded by this plugin.
+[Getting started](#getting-started). Nothing ActivityWatch-related is bundled
+with or downloaded by this plugin.
