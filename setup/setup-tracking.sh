@@ -34,8 +34,19 @@ else
         exit 1
     fi
     say "installing activitywatch-bin from AUR (needs your sudo password)..."
-    say "note: the build may print 'gdb-add-index' / 'No debugging symbols' warnings — they come from the optional -debug package split and are harmless."
-    yay -S --needed activitywatch-bin
+    # Drop the noise makepkg prints while splitting the optional -debug
+    # package (bundled binaries ship without debug symbols). Everything
+    # else — prompts, progress, real errors — still streams through.
+    noise='gdb-add-index|Was there no debuginfo|No debugging symbols|Error while writing index'
+    set +o pipefail   # grep -v exits 1 if it filters every line
+    yay -S --needed activitywatch-bin 2>&1 | grep -vE "$noise"
+    yay_rc="${PIPESTATUS[0]}"
+    set -o pipefail
+    if [[ "$yay_rc" -ne 0 ]]; then
+        say "activitywatch-bin install failed (exit $yay_rc)."
+        say "Run 'yay -S activitywatch-bin' manually to see the full output, then re-run this script."
+        exit "$yay_rc"
+    fi
 fi
 
 # --- 2. awatcher release binary -------------------------------------------------
