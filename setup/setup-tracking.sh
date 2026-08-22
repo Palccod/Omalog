@@ -4,7 +4,9 @@
 #   1. aw-server-rust  — from the AUR `activitywatch-bin` package
 #   2. awatcher        — prebuilt window/AFK watcher for Wayland, from
 #                        https://github.com/2e3s/awatcher/releases (the AUR
-#                        aw-awatcher package currently fails to build)
+#                        aw-awatcher package currently fails to build);
+#                        downloaded over HTTPS and verified against a pinned
+#                        SHA-256 checksum before anything is installed
 #
 # Then installs and enables two systemd user services. Safe to re-run.
 # Existing tracking data in ~/.local/share/activitywatch is untouched.
@@ -12,6 +14,8 @@
 set -euo pipefail
 
 AWATCHER_VERSION="0.4.0"
+# SHA-256 of the aw-awatcher.zip release asset for the version above.
+AWATCHER_SHA256="8cdbb99916800bc509afc28785d85d5a1f74fdcea0d378d8019e2244df507eca"
 SERVER_BIN="/opt/activitywatch/aw-server-rust/aw-server-rust"
 LOCAL_BIN="$HOME/.local/bin"
 UNITS_DIR="$HOME/.config/systemd/user"
@@ -41,8 +45,10 @@ else
     say "downloading awatcher v$AWATCHER_VERSION..."
     mkdir -p "$LOCAL_BIN"
     tmp="$(mktemp -d)"
-    curl -fsSL -o "$tmp/aw-awatcher.zip" \
+    curl -fsSL --max-time 120 -o "$tmp/aw-awatcher.zip" \
         "https://github.com/2e3s/awatcher/releases/download/v$AWATCHER_VERSION/aw-awatcher.zip"
+    echo "${AWATCHER_SHA256}  $tmp/aw-awatcher.zip" | sha256sum -c - >/dev/null \
+        || { say "checksum mismatch — refusing to install"; rm -rf "$tmp"; exit 1; }
     unzip -o -q "$tmp/aw-awatcher.zip" -d "$tmp"
     install -m 755 "$tmp/aw-awatcher" "$LOCAL_BIN/aw-awatcher"
     rm -rf "$tmp"

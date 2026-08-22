@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Daylog data pipeline for the Omarchy Quickshell plugin.
+"""Omalog data helper — a Daylog-style pipeline for the Omarchy Quickshell plugin.
 
 Reads ActivityWatch's SQLite database directly and outputs JSON for the
 Today, Week, and Month views.  No external dependencies — stdlib only.
@@ -946,7 +946,7 @@ class _Encoder(json.JSONEncoder):
 # ---------------------------------------------------------------------------
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Daylog data helper")
+    parser = argparse.ArgumentParser(description="Omalog data helper")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status")
     sub.add_parser("today")

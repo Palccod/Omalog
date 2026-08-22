@@ -12,7 +12,7 @@ KeyboardPanel {
     id: root
 
     property var hostWidget: null
-    property var daylogService: null
+    property var omalogService: null
 
     // bar/anchorItem are REQUIRED properties on KeyboardPanel; without an
     // inline initializer the Loader-created component fails instantly (and
@@ -21,9 +21,9 @@ KeyboardPanel {
     bar: null
     anchorItem: null
 
-    readonly property var service: root.daylogService
+    readonly property var service: root.omalogService
         || (root.bar && root.bar.shell && typeof root.bar.shell.serviceFor === "function"
-            ? root.bar.shell.serviceFor("palccod.daylog")
+            ? root.bar.shell.serviceFor("palccod.omalog")
             : null)
     readonly property var barIdentity: hostWidget || root
     readonly property color fg: root.bar ? root.bar.foreground : Color.foreground
@@ -148,7 +148,7 @@ KeyboardPanel {
                         Text {
                             width: parent.width
                             wrapMode: Text.WordWrap
-                            text: "Daylog reads ActivityWatch's local database. Run daylog/setup/setup-tracking.sh to install the tracker (activitywatch-bin from the AUR + awatcher), then reopen this panel. Add the ActivityWatch Web Extension in your browser for domain tracking."
+                            text: "Omalog reads ActivityWatch's local database. Run omalog/setup/setup-tracking.sh (inside the plugin folder) to install the tracker (activitywatch-bin from the AUR + awatcher), then reopen this panel. Add the ActivityWatch Web Extension in your browser for domain tracking."
                             color: Util.alpha(root.fg, 0.6)
                             font.family: root.fontFamily
                             font.pixelSize: Style.font.bodySmall

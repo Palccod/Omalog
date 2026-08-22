@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "palccod.daylog",
-  "name": "Daylog",
+  "id": "palccod.omalog",
+  "name": "Omalog",
   "version": "1.0.0",
   "author": "palccod",
   "license": "MIT",
-  "description": "Screen time tracker popup — today, week, and month views powered by ActivityWatch.",
+  "description": "Screen time tracker popup \u2014 today, week, and month views powered by ActivityWatch.",
   "kinds": [
     "service",
     "bar-widget"
@@ -16,7 +16,7 @@
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "Daylog",
+    "displayName": "Omalog",
     "description": "Screen time dashboard with today, week, and month views",
     "category": "Productivity",
     "allowMultiple": false,

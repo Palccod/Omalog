@@ -17,14 +17,14 @@ Item {
     property bool panelOpened: false
     property int activeTab: 0
 
-    // --- Data objects (raw JSON payloads from daylog_data.py) ---
+    // --- Data objects (raw JSON payloads from omalog_data.py) ---
     property var todayData: ({})
     property var weekData: ({})
     property var monthData: ({})
 
     // --- Helper path ---
     readonly property string helperPath: {
-        var url = String(Qt.resolvedUrl("daylog_data.py"))
+        var url = String(Qt.resolvedUrl("omalog_data.py"))
         return decodeURIComponent(url.indexOf("file://") === 0 ? url.substring(7) : url)
     }
 

@@ -6,10 +6,10 @@ import "Model.js" as Model
 
 BarWidget {
     id: root
-    moduleName: "palccod.daylog"
+    moduleName: "palccod.omalog"
 
-    readonly property var daylogService: bar && bar.shell
-        ? bar.shell.serviceFor("palccod.daylog") : null
+    readonly property var omalogService: bar && bar.shell
+        ? bar.shell.serviceFor("palccod.omalog") : null
 
     readonly property bool opened: panelLoader.item
         ? panelLoader.item.opened === true
@@ -30,14 +30,14 @@ BarWidget {
         panelLoader.item.bar = root.bar
         panelLoader.item.anchorItem = button
         panelLoader.item.hostWidget = root
-        panelLoader.item.daylogService = root.daylogService
+        panelLoader.item.omalogService = root.omalogService
     }
 
     implicitWidth: button.implicitWidth
     implicitHeight: button.implicitHeight
 
     onBarChanged: injectPanel()
-    onDaylogServiceChanged: injectPanel()
+    onOmalogServiceChanged: injectPanel()
 
     Loader {
         id: panelLoader
@@ -56,12 +56,12 @@ BarWidget {
         bar: root.bar
         text: "\uf073"
         tooltipText: {
-            if (!root.daylogService) return "Daylog"
-            var d = root.daylogService.todayData
+            if (!root.omalogService) return "Omalog"
+            var d = root.omalogService.todayData
             if (d && d.active_secs) {
                 return "Daylog \u00b7 " + Model.formatDuration(d.active_secs) + " active today"
             }
-            return "Daylog"
+            return "Omalog"
         }
         onPressed: function(buttonCode) {
             if (buttonCode === Qt.LeftButton) root.toggle()
@@ -69,7 +69,7 @@ BarWidget {
     }
 
     IpcHandler {
-        target: "palccod.daylog.panel"
+        target: "palccod.omalog.panel"
 
         function open(): void { root.open() }
         function close(): void { root.close() }
