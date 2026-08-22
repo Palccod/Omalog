@@ -19,7 +19,7 @@ Item {
     Grid {
         id: kpiGrid
         anchors.fill: parent
-        columns: 2
+        columns: 4
         columnSpacing: Style.space(16)
         rowSpacing: Style.space(4)
 

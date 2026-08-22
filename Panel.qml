@@ -61,7 +61,7 @@ KeyboardPanel {
         service.activeTab = next
     }
 
-    contentWidth: root.fittedContentWidth(Style.space(560))
+    contentWidth: root.fittedContentWidth(Style.space(720))
     contentHeight: root.fittedContentHeight(scrollView.implicitHeight)
 
     PanelKeyCatcher {
@@ -197,10 +197,10 @@ KeyboardPanel {
 
                     Row {
                         width: parent.width
-                        spacing: Style.space(16)
+                        spacing: Style.space(12)
 
                         TopList {
-                            width: (parent.width - Style.space(16)) / 2
+                            width: (parent.width - Style.space(24)) / 3
                             bar: root.bar
                             title: "Top Apps"
                             items: service && service.todayData.top_apps ? service.todayData.top_apps : []
@@ -208,11 +208,20 @@ KeyboardPanel {
                         }
 
                         TopList {
-                            width: (parent.width - Style.space(16)) / 2
+                            width: (parent.width - Style.space(24)) / 3
                             bar: root.bar
                             title: "Top Categories"
                             items: service && service.todayData.top_categories ? service.todayData.top_categories : []
                             barColorKey: "category"
+                        }
+
+                        TopList {
+                            width: (parent.width - Style.space(24)) / 3
+                            bar: root.bar
+                            title: "Top Domains"
+                            items: service && service.todayData.top_domains ? service.todayData.top_domains : []
+                            barColorKey: "domain"
+                            isDomainList: true
                         }
                     }
 
@@ -226,15 +235,6 @@ KeyboardPanel {
                         width: parent.width
                         bar: root.bar
                         hourly: service && service.todayData.hourly ? service.todayData.hourly : []
-                    }
-
-                    TopList {
-                        width: parent.width
-                        bar: root.bar
-                        title: "Top Domains"
-                        items: service && service.todayData.top_domains ? service.todayData.top_domains : []
-                        barColorKey: "domain"
-                        isDomainList: true
                     }
                 }
 
@@ -297,10 +297,10 @@ KeyboardPanel {
 
                     Row {
                         width: parent.width
-                        spacing: Style.space(16)
+                        spacing: Style.space(12)
 
                         TopList {
-                            width: (parent.width - Style.space(16)) / 2
+                            width: (parent.width - Style.space(24)) / 3
                             bar: root.bar
                             title: "Top Apps \u00b7 7d"
                             items: service && service.weekData.top_apps ? service.weekData.top_apps : []
@@ -308,21 +308,21 @@ KeyboardPanel {
                         }
 
                         TopList {
-                            width: (parent.width - Style.space(16)) / 2
+                            width: (parent.width - Style.space(24)) / 3
                             bar: root.bar
                             title: "Top Categories \u00b7 7d"
                             items: service && service.weekData.top_categories ? service.weekData.top_categories : []
                             barColorKey: "category"
                         }
-                    }
 
-                    TopList {
-                        width: parent.width
-                        bar: root.bar
-                        title: "Top Domains \u00b7 7d"
-                        items: service && service.weekData.top_domains ? service.weekData.top_domains : []
-                        barColorKey: "domain"
-                        isDomainList: true
+                        TopList {
+                            width: (parent.width - Style.space(24)) / 3
+                            bar: root.bar
+                            title: "Top Domains \u00b7 7d"
+                            items: service && service.weekData.top_domains ? service.weekData.top_domains : []
+                            barColorKey: "domain"
+                            isDomainList: true
+                        }
                     }
                 }
 
@@ -385,10 +385,10 @@ KeyboardPanel {
 
                     Row {
                         width: parent.width
-                        spacing: Style.space(16)
+                        spacing: Style.space(12)
 
                         TopList {
-                            width: (parent.width - Style.space(16)) / 2
+                            width: (parent.width - Style.space(24)) / 3
                             bar: root.bar
                             title: "Top Apps \u00b7 30d"
                             items: service && service.monthData.top_apps ? service.monthData.top_apps : []
@@ -396,21 +396,21 @@ KeyboardPanel {
                         }
 
                         TopList {
-                            width: (parent.width - Style.space(16)) / 2
+                            width: (parent.width - Style.space(24)) / 3
                             bar: root.bar
                             title: "Top Categories \u00b7 30d"
                             items: service && service.monthData.top_categories ? service.monthData.top_categories : []
                             barColorKey: "category"
                         }
-                    }
 
-                    TopList {
-                        width: parent.width
-                        bar: root.bar
-                        title: "Top Domains \u00b7 30d"
-                        items: service && service.monthData.top_domains ? service.monthData.top_domains : []
-                        barColorKey: "domain"
-                        isDomainList: true
+                        TopList {
+                            width: (parent.width - Style.space(24)) / 3
+                            bar: root.bar
+                            title: "Top Domains \u00b7 30d"
+                            items: service && service.monthData.top_domains ? service.monthData.top_domains : []
+                            barColorKey: "domain"
+                            isDomainList: true
+                        }
                     }
                 }
             }

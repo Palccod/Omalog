@@ -38,12 +38,19 @@ Column {
         model: Math.min(root.items.length, 5)
 
         Row {
+            id: entryRow
+            width: parent.width
             spacing: Style.space(4)
 
             readonly property var item: root.items[index]
-            readonly property real maxSecs: Model.topListMax(root.items, root.isDomainList ? "duration_secs" : "duration_secs")
+            readonly property real maxSecs: Model.topListMax(root.items, "duration_secs")
             readonly property real itemSecs: Number(item.duration_secs) || 0
             readonly property real barRatio: maxSecs > 0 ? itemSecs / maxSecs : 0
+            readonly property real rankW: Style.space(14)
+            readonly property real durW: Style.space(36)
+            readonly property real barW: Style.space(40)
+            readonly property real nameW: Math.max(Style.space(30),
+                width - rankW - durW - barW - spacing * 3)
 
             // Rank number
             Text {
@@ -52,10 +59,10 @@ Column {
                 color: Util.alpha(root.fg, 0.3)
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
-                width: Style.space(16)
+                width: entryRow.rankW
             }
 
-            // Name
+            // Name (takes the remaining width)
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: {
@@ -68,7 +75,7 @@ Column {
                 font.pixelSize: Style.font.bodySmall
                 font.bold: true
                 elide: Text.ElideRight
-                width: Style.space(80)
+                width: entryRow.nameW
             }
 
             // Duration
@@ -78,13 +85,13 @@ Column {
                 color: root.fg
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
-                width: Style.space(36)
+                width: entryRow.durW
                 horizontalAlignment: Text.AlignRight
             }
 
             // Bar
             Item {
-                width: Style.space(52)
+                width: entryRow.barW
                 height: parent.height
                 anchors.verticalCenter: parent.verticalCenter
 
