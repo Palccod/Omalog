@@ -40,7 +40,12 @@ Item {
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: {
-                var result = Model.parseJson(text)
+                // Last-resort bound: the helper enforces its own ceilings, so
+                // anything larger than this is treated as hostile output
+                // rather than buffered and parsed.
+                var result = text.length > 4000000
+                    ? { error: "payload too large", online: false }
+                    : Model.parseJson(text)
                 if (result.error) {
                     root.lastError = String(result.error)
                     if (result.online === false) root.trackerOnline = false
@@ -67,7 +72,9 @@ Item {
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: {
-                var result = Model.parseJson(text)
+                var result = text.length > 65536
+                    ? { online: false }
+                    : Model.parseJson(text)
                 root.trackerOnline = !!result.online
                 // Prime the bar tooltip with today's active time right away.
                 if (root.trackerOnline && !root.hasData && !root.busy) {

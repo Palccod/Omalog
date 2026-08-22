@@ -69,12 +69,17 @@ def _events_in_range(
     if not bids:
         return []
     placeholders = ",".join("?" * len(bids))
+    # Resource ceilings: a hostile or corrupt database must not be able to
+    # exhaust shell memory through this helper. If a range somehow holds more
+    # than MAX_EVENTS_PER_QUERY rows, keep the newest ones; clamp absurd
+    # per-event durations; and skip rather than parse oversized event blobs.
     rows = conn.execute(
         f"SELECT id, starttime, endtime, data FROM events "
         f"WHERE bucketrow IN ({placeholders}) AND endtime >= ? AND starttime <= ? "
-        f"ORDER BY starttime ASC",
+        f"ORDER BY starttime DESC LIMIT {MAX_EVENTS_PER_QUERY}",
         (*bids, start_ns, end_ns),
     ).fetchall()
+    rows.reverse()
     events: list[dict[str, Any]] = []
     for r in rows:
         st_ns = max(r["starttime"], start_ns)
@@ -83,10 +88,16 @@ def _events_in_range(
             continue
         ts = datetime.fromtimestamp(st_ns / 1e9, tz=timezone.utc)
         dur = (et_ns - st_ns) / 1e9
-        try:
-            data = json.loads(r["data"])
-        except (json.JSONDecodeError, TypeError):
+        if dur > MAX_EVENT_DURATION_SECS:
+            dur = MAX_EVENT_DURATION_SECS
+        raw_data = r["data"] or ""
+        if len(raw_data) > MAX_EVENT_DATA_BYTES:
             data = {}
+        else:
+            try:
+                data = json.loads(raw_data)
+            except (json.JSONDecodeError, TypeError):
+                data = {}
         events.append(
             {
                 "id": r["id"],
@@ -142,6 +153,17 @@ PULSE_SECS = 5.0
 BUCKET_WINDOW = "aw-watcher-window_"
 BUCKET_AFK = "aw-watcher-afk_"
 BUCKET_WEB = "aw-watcher-web-"
+
+# Resource ceilings (see _events_in_range): bound what a hostile or corrupt
+# database can push through the helper into the shell.
+MAX_EVENTS_PER_QUERY = 200_000
+MAX_EVENT_DURATION_SECS = 86_400.0
+MAX_EVENT_DATA_BYTES = 16_384
+MAX_LABEL_CHARS = 100
+
+
+def _trunc(value: str, limit: int = MAX_LABEL_CHARS) -> str:
+    return value if len(value) <= limit else value[: limit - 1] + "\u2026"
 
 
 def _sort_by_timestamp(events: list[dict]) -> list[dict]:
@@ -593,7 +615,7 @@ def _compute_top_apps(
         name = ev["data"].get("app", "unknown")
         if not isinstance(name, str) or not name:
             name = "unknown"
-        out.append({"name": name, "duration_secs": ev["duration"]})
+        out.append({"name": _trunc(name), "duration_secs": ev["duration"]})
     return out
 
 
@@ -628,7 +650,7 @@ def _compute_top_domains(
         domain = ev["data"].get("$domain", "unknown")
         if not isinstance(domain, str) or not domain:
             domain = "unknown"
-        out.append({"domain": domain, "duration_secs": ev["duration"]})
+        out.append({"domain": _trunc(domain), "duration_secs": ev["duration"]})
     return out
 
 
