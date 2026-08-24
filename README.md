@@ -84,6 +84,26 @@ tracker itself.
   `~/.local/share/activitywatch/aw-server-rust/sqlite.db`. The script is safe
   to re-run and never touches existing data.
 
+- **ARM64 / Apple Silicon (Asahi):** neither the AUR package nor the awatcher
+  release zip ship aarch64 binaries, so the script refuses to install them and
+  asks you to build both first. With `rustup`, `cargo`, `npm` and `git`:
+
+  ```sh
+  git clone --recurse-submodules --depth 1 https://github.com/ActivityWatch/aw-server-rust
+  (cd aw-server-rust/aw-webui && npm ci && npm run build)
+  (cd aw-server-rust && cargo build --release -p aw-server)
+  install -Dm755 aw-server-rust/target/release/aw-server ~/.local/bin/aw-server-rust
+
+  git clone --depth 1 --branch v0.4.0 https://github.com/2e3s/awatcher
+  (cd awatcher && cargo build --release)
+  install -Dm755 awatcher/target/release/awatcher ~/.local/bin/aw-awatcher
+  ```
+
+  Then run the setup script above — it detects the local builds, skips the
+  AUR/download steps, and points the services at them. A local
+  `~/.local/bin/aw-server-rust` is preferred on every architecture, so the
+  same path works if you'd rather build than use the AUR package on x86_64.
+
 If you open the panel before tracking exists, it shows a banner with this
 exact command — you can't get lost.
 
