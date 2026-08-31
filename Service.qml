@@ -13,6 +13,8 @@ Item {
 
     // --- State ---
     property bool trackerOnline: false
+    property bool watcherDegraded: false
+    property string degradedReason: ""
     property string lastError: ""
     property bool panelOpened: false
     property int activeTab: 0
@@ -106,6 +108,10 @@ Item {
             var result = statusProcess.overflowed
                 ? {} : Model.parseJson(statusProcess.collected)
             root.trackerOnline = !!result.online
+            // Watcher health comes along with the status payload.
+            var health = result.watcher || {}
+            root.watcherDegraded = !!health.degraded
+            root.degradedReason = health.reason || ""
             // Prime the bar tooltip with today's active time right away.
             if (root.trackerOnline && !root.hasData && !root.busy) {
                 root.fetchQueue = ["today"]
@@ -115,6 +121,49 @@ Item {
             statusProcess.overflowed = false
         }
         Component.onCompleted: running = true
+    }
+
+    // Re-check while offline so the widget recovers on its own when the
+    // tracker starts after the shell (otherwise status is only re-checked
+    // when the panel is opened).
+    Timer {
+        interval: 60000
+        repeat: true
+        running: !root.trackerOnline
+        onTriggered: {
+            if (!statusProcess.running) root.checkStatus()
+        }
+    }
+
+    // --- Watcher restart (one-click fix for a degraded awatcher) ---
+    Process {
+        id: restartProcess
+        command: ["systemctl", "--user", "restart", "aw-awatcher.service"]
+        onExited: {
+            restartCheck.restart()
+            recoveryCheck.restart()
+        }
+    }
+
+    // Named heartbeats start immediately after a restart, but the health
+    // check needs a couple of minutes of them before the 15-minute window
+    // clears — re-check twice.
+    Timer {
+        id: restartCheck
+        interval: 8000
+        onTriggered: root.checkStatus()
+    }
+
+    Timer {
+        id: recoveryCheck
+        interval: 180000
+        onTriggered: root.checkStatus()
+    }
+
+    function restartWatcher() {
+        root.watcherDegraded = false
+        root.degradedReason = ""
+        if (!restartProcess.running) restartProcess.running = true
     }
 
     // --- Live refresh for the Today tab while the panel is open ---
@@ -174,10 +223,10 @@ Item {
 
     function fetchTab(index) {
         var cmd = index === 0 ? "today" : index === 1 ? "week" : "month"
-        if (!root.busy) {
-            fetchQueue = [cmd]
-            runNext()
-        }
+        // Queue (not drop) when a fetch is already running — a tab click
+        // during a refresh must still land once the helper is free.
+        fetchQueue = [cmd]
+        runNext()
     }
 
     function applyResult(command, result) {

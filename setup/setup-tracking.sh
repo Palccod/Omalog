@@ -75,6 +75,34 @@ install -m 644 "$SCRIPT_DIR/aw-awatcher.service" "$UNITS_DIR/aw-awatcher.service
 systemctl --user daemon-reload
 systemctl --user enable --now aw-server-rust.service aw-awatcher.service
 
+# --- 4. silence the ActivityWatch bundle's own watchers --------------------------
+#
+# The activitywatch-bin package autostarts aw-qt, which spawns its Python
+# aw-watcher-window / aw-watcher-afk. They write into the SAME buckets as
+# awatcher (aw-watcher-window_<host>, aw-watcher-afk_<host>); the bundle's
+# window watcher can't read focused windows on Wayland (it records
+# app="unknown" forever) and its AFK watcher reports "afk" regardless of
+# input — together they corrupt everything this plugin displays. The
+# aw-server-rust + awatcher services installed above replace that stack.
+
+for pid in $(pgrep -f '/opt/activitywatch/aw-qt/' || true); do
+    say "stopping aw-qt (pid $pid) — it respawns the conflicting bundle watchers"
+    kill "$pid" 2>/dev/null || true
+done
+sleep 1
+for pid in $(pgrep -f '/opt/activitywatch/aw-watcher-(window|afk)/' || true); do
+    say "stopping ActivityWatch bundle watcher (pid $pid) — it conflicts with awatcher"
+    kill "$pid" 2>/dev/null || true
+done
+
+AUTOSTART_OVERRIDE="$HOME/.config/autostart/aw-qt.desktop"
+if [[ -f /etc/xdg/autostart/aw-qt.desktop && ! -f "$AUTOSTART_OVERRIDE" ]]; then
+    mkdir -p "$HOME/.config/autostart"
+    printf '[Desktop Entry]\nType=Application\nName=aw-qt\nHidden=true\n' \
+        > "$AUTOSTART_OVERRIDE"
+    say "disabled the aw-qt tray autostart (its watchers corrupt tracking; see README)"
+fi
+
 say "tracking is running. The database lives in"
 say "  ~/.local/share/activitywatch/aw-server-rust/sqlite.db"
 say "Optional: install the ActivityWatch Web Extension in your browser for domain tracking."

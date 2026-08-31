@@ -3,11 +3,18 @@
 
 Reads ActivityWatch's SQLite database directly and outputs JSON for the
 Today, Week, and Month views.  No external dependencies — stdlib only.
+
+Performance: each command hits the database a handful of times over the
+widest range it needs (window, AFK, web) and derives per-day slices in
+Python, instead of re-scanning the events table once per day and per
+bucket.  The AFK bucket is filtered with SQL json_extract() so heartbeat
+payloads are never JSON-parsed in Python when only their periods matter.
 """
 
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import os
 import re
@@ -38,6 +45,7 @@ def db_path() -> Path:
 # ---------------------------------------------------------------------------
 
 _conn: sqlite3.Connection | None = None
+_HAS_JSON1: bool | None = None
 
 
 def _get_conn() -> sqlite3.Connection:
@@ -53,6 +61,17 @@ def _get_conn() -> sqlite3.Connection:
     return conn
 
 
+def _has_json1() -> bool:
+    global _HAS_JSON1
+    if _HAS_JSON1 is None:
+        try:
+            _get_conn().execute("SELECT json_extract('{}', '$.a')").fetchone()
+            _HAS_JSON1 = True
+        except sqlite3.Error:
+            _HAS_JSON1 = False
+    return _HAS_JSON1
+
+
 def _bucket_ids(prefix: str) -> list[int]:
     conn = _get_conn()
     # Capped so a database stuffed with fake bucket rows can neither
@@ -64,13 +83,23 @@ def _bucket_ids(prefix: str) -> list[int]:
     return [r["id"] for r in rows]
 
 
-def _events_in_range(
-    bucket_prefix: str, start_ns: int, end_ns: int
-) -> list[dict[str, Any]]:
+def _fetch_events(
+    bucket_prefix: str,
+    start_ns: int,
+    end_ns: int,
+    with_data: bool = True,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Fetch events overlapping [start_ns, end_ns), plus a truncation flag.
+
+    Truncated is True when the row cap or the retained-event budget cut the
+    fetch short (newest rows win).  Callers that need complete coverage of a
+    wide range must then fall back to fetching narrower sub-ranges, where
+    both caps are far out of reach.
+    """
     conn = _get_conn()
     bids = _bucket_ids(bucket_prefix)
     if not bids:
-        return []
+        return [], False
     placeholders = ",".join("?" * len(bids))
     # Resource ceilings: a hostile or corrupt database must not be able to
     # exhaust shell memory through this helper. The cursor is iterated lazily
@@ -87,17 +116,18 @@ def _events_in_range(
     )
     events: list[dict[str, Any]] = []
     retained_budget = 0
+    truncated = False
     for r in cur:
         st_ns = max(r["starttime"], start_ns)
         et_ns = min(r["endtime"], end_ns)
         if et_ns <= st_ns:
             continue
-        ts = datetime.fromtimestamp(st_ns / 1e9, tz=timezone.utc)
+        ts = _ns_to_dt(st_ns)
         dur = (et_ns - st_ns) / 1e9
         if dur > MAX_EVENT_DURATION_SECS:
             dur = MAX_EVENT_DURATION_SECS
         raw_data = r["data"] or ""
-        if len(raw_data) > MAX_EVENT_DATA_BYTES:
+        if not with_data or len(raw_data) > MAX_EVENT_DATA_BYTES:
             data = {}
             data_len = 0
         else:
@@ -108,27 +138,109 @@ def _events_in_range(
                 data = {}
         charge = EVENT_OBJECT_OVERHEAD_BYTES + data_len
         if retained_budget + charge > MAX_RETAINED_EVENT_BUDGET:
+            truncated = True
             break
         retained_budget += charge
         events.append(
             {
                 "id": r["id"],
-                "timestamp": ts.isoformat(),
                 "timestamp_utc": ts,
                 "duration": dur,
                 "data": data,
             }
         )
+    if len(events) >= MAX_EVENTS_PER_QUERY:
+        truncated = True
     events.reverse()
-    return events
+    return events, truncated
+
+
+def _events_in_range(
+    bucket_prefix: str, start_ns: int, end_ns: int, with_data: bool = True
+) -> list[dict[str, Any]]:
+    return _fetch_events(bucket_prefix, start_ns, end_ns, with_data)[0]
+
+
+def _fetch_afk_periods(
+    start_ns: int, end_ns: int, status: str
+) -> tuple[list[dict[str, Any]], bool]:
+    """AFK-bucket periods with the given status, clipped to the range.
+
+    With JSON1 available the status filter runs inside SQLite, so heartbeat
+    payloads are never parsed in Python.  Otherwise the generic event
+    fetcher is used and filtered here.  Returns minimal period dicts
+    (timestamp_utc/duration) — the only shape the intersection and summary
+    code needs — plus a truncation flag (see _fetch_events).
+    """
+    conn = _get_conn()
+    bids = _bucket_ids(BUCKET_AFK)
+    if not bids:
+        return [], False
+    periods: list[dict[str, Any]] = []
+    if _has_json1():
+        placeholders = ",".join("?" * len(bids))
+        cur = conn.execute(
+            f"SELECT starttime, endtime FROM events "
+            f"WHERE bucketrow IN ({placeholders}) AND endtime >= ? AND starttime <= ? "
+            f"AND json_extract(data, '$.status') = ? "
+            f"ORDER BY starttime DESC LIMIT {MAX_AFK_PERIODS}",
+            (*bids, start_ns, end_ns, status),
+        )
+        for r in cur:
+            st_ns = max(r["starttime"], start_ns)
+            et_ns = min(r["endtime"], end_ns)
+            if et_ns <= st_ns:
+                continue
+            dur = min((et_ns - st_ns) / 1e9, MAX_EVENT_DURATION_SECS)
+            if status == "not-afk":
+                dur = min(dur, MAX_NOTAFK_PERIOD_SECS)
+            periods.append(
+                {
+                    "timestamp_utc": _ns_to_dt(st_ns),
+                    "duration": dur,
+                }
+            )
+            if len(periods) >= MAX_AFK_PERIODS:
+                break
+    else:
+        evs, truncated = _fetch_events(BUCKET_AFK, start_ns, end_ns)
+        for ev in evs:
+            if ev["data"].get("status") == status:
+                dur = ev["duration"]
+                if status == "not-afk":
+                    dur = min(dur, MAX_NOTAFK_PERIOD_SECS)
+                periods.append(
+                    {
+                        "timestamp_utc": ev["timestamp_utc"],
+                        "duration": dur,
+                    }
+                )
+        if truncated:
+            return periods, True
+    periods.reverse()
+    return periods, len(periods) >= MAX_AFK_PERIODS
+
+
+def _afk_periods(
+    start_ns: int, end_ns: int, status: str
+) -> list[dict[str, Any]]:
+    return _fetch_afk_periods(start_ns, end_ns, status)[0]
 
 
 # ---------------------------------------------------------------------------
 # Time ranges  (all boundaries in nanoseconds since epoch)
 # ---------------------------------------------------------------------------
 
-def _to_ns(dt: datetime) -> int:
+def _ns_to_dt(ns: int) -> datetime:
+    return datetime.fromtimestamp(ns / 1e9, tz=timezone.utc)
+
+
+def _dt_ns(dt: datetime) -> int:
     return int(dt.timestamp() * 1e9)
+
+
+def _to_ns(dt: datetime) -> int:
+    return _dt_ns(dt)
 
 
 def _local_midnight(days_ago: int = 0) -> datetime:
@@ -170,6 +282,7 @@ BUCKET_WEB = "aw-watcher-web-"
 # Resource ceilings (see _events_in_range): bound what a hostile or corrupt
 # database can push through the helper into the shell.
 MAX_EVENTS_PER_QUERY = 200_000
+MAX_AFK_PERIODS = 200_000
 MAX_EVENT_DURATION_SECS = 86_400.0
 MAX_EVENT_DATA_BYTES = 16_384
 MAX_LABEL_CHARS = 100
@@ -177,16 +290,27 @@ MAX_PAYLOAD_BYTES = 2_000_000
 # Aggregate budget for retained events across one query, enforced while
 # ingesting (newest events preferred). Every retained event is charged its
 # raw data size PLUS a conservative per-object overhead covering the dict,
-# datetime, isoformat string, and id — so the entire retained shape is
-# bounded, including events whose data is empty or was skipped as oversized.
+# datetime, and id — so the entire retained shape is bounded, including
+# events whose data is empty or was skipped as oversized. Real memory runs
+# ~25% below the charged figure; the shell-facing payload is separately
+# capped by MAX_PAYLOAD_BYTES. Ranges that would exceed the budget are not
+# silently trusted: commands detect the truncation and re-fetch narrower
+# sub-ranges (see _range_pipeline).
 # Derived structures (flood, intersection, aggregation) are O(retained).
-MAX_RETAINED_EVENT_BUDGET = 32_000_000
+MAX_RETAINED_EVENT_BUDGET = 64_000_000
 EVENT_OBJECT_OVERHEAD_BYTES = 512
 # Bucket discovery and intersection outputs are also bounded: a hostile
 # database full of fake bucket rows or alternating window/AFK overlaps must
 # not inflate the query string or multiply the intersect output.
 MAX_BUCKETS_PER_PREFIX = 32
 MAX_INTERSECT_OUTPUT_EVENTS = 200_000
+# A not-afk stretch means input arrived within the idle threshold without a
+# break.  A wedged awatcher (stale Wayland connection, bogus heartbeat
+# timestamps) emits single "not-afk" events claiming 17-68h of continuous
+# input, which would fabricate 24h active days.  Real marathons beyond this
+# cap lose the excess; everything a working idle watcher produces is far
+# below it.
+MAX_NOTAFK_PERIOD_SECS = 10 * 3600.0
 
 
 def _trunc(value: str, limit: int = MAX_LABEL_CHARS) -> str:
@@ -244,7 +368,6 @@ def _merge_events_by_keys(events: list[dict], keys: list[str]) -> list[dict]:
             data = {k: ev["data"][k] for k in keys}
             merged[map_key] = {
                 "timestamp_utc": ev["timestamp_utc"],
-                "timestamp": ev["timestamp"],
                 "duration": ev["duration"],
                 "data": data,
             }
@@ -289,7 +412,6 @@ def _filter_period_intersect(
                     {
                         "id": ev.get("id"),
                         "timestamp_utc": new_start,
-                        "timestamp": new_start.isoformat(),
                         "duration": dur,
                         "data": ev["data"],
                     }
@@ -373,6 +495,109 @@ def _flood(events: list[dict], pulsetime: float = PULSE_SECS) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+# Range slicing and the active-time pipeline
+#
+# Each command fetches each bucket ONCE over the widest range it needs and
+# derives narrower ranges with _slice_events (clip in Python), instead of
+# issuing a fresh SQL scan per day and per bucket.  Sliced events share the
+# fetched data dicts, so nothing is parsed twice.
+# ---------------------------------------------------------------------------
+
+def _slice_events(
+    events: list[dict], start_ns: int, end_ns: int
+) -> list[dict]:
+    """Clip already-fetched events to [start_ns, end_ns).
+
+    Mirrors what _fetch_events's SQL clipping would produce for the
+    sub-range, without re-querying.  The list is sorted ascending, so the
+    candidate window is found by bisect: events are duration-capped, so
+    anything overlapping the sub-range must start no earlier than
+    start_ns - MAX_EVENT_DURATION_SECS.  Events are kept in order; data
+    dicts are shared, not copied.
+    """
+    start_dt = _ns_to_dt(start_ns)
+    end_dt = _ns_to_dt(end_ns)
+    lo = bisect.bisect_left(
+        events, start_dt - timedelta(seconds=MAX_EVENT_DURATION_SECS),
+        key=lambda ev: ev["timestamp_utc"],
+    )
+    hi = bisect.bisect_right(events, end_dt, key=lambda ev: ev["timestamp_utc"])
+    out: list[dict] = []
+    for ev in events[lo:hi]:
+        ev_start = ev["timestamp_utc"]
+        ev_end = ev_start + timedelta(seconds=ev["duration"])
+        s = max(ev_start, start_dt)
+        e = min(ev_end, end_dt)
+        if e <= s:
+            continue
+        out.append(
+            {
+                "id": ev.get("id"),
+                "timestamp_utc": s,
+                "duration": (e - s).total_seconds(),
+                "data": ev.get("data", {}),
+            }
+        )
+    return out
+
+
+def _active_from(
+    window_events: list[dict] | None,
+    afk_periods: list[dict] | None,
+    start_ns: int,
+    end_ns: int,
+) -> list[dict]:
+    """Active events for [start_ns, end_ns).
+
+    Pass pre-fetched bucket data covering the range (window_events from
+    _fetch_events, afk_periods as the not-afk periods from
+    _fetch_afk_periods) and both are sliced to the sub-range in Python —
+    one SQL scan serves many sub-ranges.  Pass None for either to fetch
+    exactly this range instead (the fallback when a wide fetch was
+    truncated: per-range fetches always fit the caps).  The window slice is
+    flooded and intersected with the not-afk slice — the same pipeline as
+    per-range queries either way.
+    """
+    if window_events is None:
+        window_slice = _events_in_range(BUCKET_WINDOW, start_ns, end_ns)
+    else:
+        window_slice = _slice_events(window_events, start_ns, end_ns)
+    flooded = _flood(window_slice, PULSE_SECS)
+    if afk_periods is None:
+        not_afk = _afk_periods(start_ns, end_ns, "not-afk")
+    else:
+        not_afk = _slice_events(afk_periods, start_ns, end_ns)
+    return _filter_period_intersect(flooded, not_afk)
+
+
+def _range_pipeline(start_date, end_date_exclusive, with_data: bool, process, merge):
+    """Run `process` over the active events of every day in a date range,
+    without ever retaining more than the resource ceilings allow.
+
+    The range is fetched in one go when it fits the caps (fast path); on
+    truncation it is bisected and the partial results merged, until each
+    leaf fits (a single day always does, short of pathological databases —
+    and even then the degradation is bounded to that day's newest events).
+    process(active_events, start_date, num_days) -> partial; the caller
+    supplies how partials combine (ranges never overlap).
+    """
+    span = (end_date_exclusive - start_date).days
+    if span <= 0:
+        return process([], start_date, 0)
+    s_ns = _to_ns(start_date.astimezone(timezone.utc))
+    e_ns = _to_ns(end_date_exclusive.astimezone(timezone.utc))
+    window, win_trunc = _fetch_events(BUCKET_WINDOW, s_ns, e_ns, with_data=with_data)
+    not_afk, afk_trunc = _fetch_afk_periods(s_ns, e_ns, "not-afk")
+    if not (win_trunc or afk_trunc) or span == 1:
+        return process(_active_from(window, not_afk, s_ns, e_ns), start_date, span)
+    mid = start_date + timedelta(days=span // 2)
+    return merge(
+        _range_pipeline(start_date, mid, with_data, process, merge),
+        _range_pipeline(mid, end_date_exclusive, with_data, process, merge),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Categories (default rules matching Daylog)
 # ---------------------------------------------------------------------------
 
@@ -392,6 +617,7 @@ DEFAULT_CATEGORIES = [
 ]
 
 _compiled_rules: list[tuple[list[str], re.Pattern | None]] | None = None
+_combined_re: re.Pattern | None = None
 
 
 def _get_rules() -> list[tuple[list[str], re.Pattern | None]]:
@@ -410,18 +636,50 @@ def _get_rules() -> list[tuple[list[str], re.Pattern | None]]:
     return rules
 
 
+def _get_combined_re() -> re.Pattern | None:
+    """All category rules as one alternation (one search per value instead
+    of one per rule).  Falls back to None (per-rule loop) if compilation
+    ever fails.  Group r<i> maps back to DEFAULT_CATEGORIES[i]."""
+    global _combined_re
+    if _combined_re is not None:
+        return _combined_re
+    parts: list[str] = []
+    for i, cat in enumerate(DEFAULT_CATEGORIES):
+        body = cat["regex"]
+        if body.startswith("(?i)"):
+            body = body[4:]
+        parts.append(f"(?P<r{i}>{body})")
+    try:
+        _combined_re = re.compile("(?i)" + "|".join(parts))
+    except re.error:
+        _combined_re = None
+    return _combined_re
+
+
 def _categorize_one(ev: dict) -> dict:
     data = ev["data"]
     chosen = ["Uncategorized"]
-    rules = _get_rules()
-    for cat_name, pat in rules:
-        if pat is None:
-            continue
-        for v in data.values():
-            if isinstance(v, str) and pat.search(v):
-                if len(cat_name) >= len(chosen):
-                    chosen = cat_name
-                break
+    if data:
+        combined = _get_combined_re()
+        match = None
+        if combined is not None:
+            for v in data.values():
+                if isinstance(v, str):
+                    match = combined.search(v)
+                    if match:
+                        break
+            if match:
+                chosen = DEFAULT_CATEGORIES[int(match.lastgroup[1:])]["name"]
+        else:
+            for cat_name, pat in _get_rules():
+                if pat is None:
+                    continue
+                for v in data.values():
+                    if isinstance(v, str) and pat.search(v):
+                        chosen = cat_name
+                        break
+                if chosen != ["Uncategorized"]:
+                    break
     data["$category"] = chosen
     return ev
 
@@ -473,7 +731,7 @@ def _focus_by_hour(
 
     run_start = 0
     run_root: str | None = category_root(sorted_ev[0]["data"].get("$category", []))
-    run_secs = 0.0
+    run_secs = sorted_ev[0]["duration"]
 
     def flush(start, end, secs):
         if secs < floor:
@@ -627,18 +885,67 @@ def _bucketize_hourly(events: list[dict]) -> list[dict]:
 # AFK summarization
 # ---------------------------------------------------------------------------
 
-def _summarize_afk(events: list[dict]) -> dict:
-    active = 0.0
-    afk = 0.0
-    for ev in events:
-        status = ev["data"].get("status", "")
-        if status == "not-afk":
-            active += ev["duration"]
-        elif status == "afk":
-            afk += ev["duration"]
+def _summarize_afk(
+    active_periods: list[dict], afk_periods: list[dict]
+) -> dict:
+    active = sum(p["duration"] for p in active_periods)
+    afk = sum(p["duration"] for p in afk_periods)
     total = active + afk
     ratio = active / total if total > 0 else 0.0
     return {"active_seconds": active, "afk_seconds": afk, "active_ratio": ratio}
+
+
+# ---------------------------------------------------------------------------
+# Watcher health
+# ---------------------------------------------------------------------------
+
+HEALTH_WINDOW_SECS = 900.0
+# Healthy awatcher streams mix named and unknown windows (measured ~54%
+# unknown even overnight); a wedged one emits ~100% unknown because it lost
+# its Wayland connection but keeps heartbeating (so systemd never restarts
+# it). The 15-minute window keeps the flag honest across a manual restart.
+DEGRADED_UNKNOWN_SHARE = 0.9
+DEGRADED_MIN_UNKNOWN_SECS = 480.0
+
+
+def _watcher_health() -> dict:
+    """Best-effort detection of a wedged awatcher.
+
+    awatcher keeps running (so systemd never restarts it) after its Wayland
+    connection breaks, and from then on records app="unknown" heartbeats —
+    the dashboard then shows no apps, categories, or active time.  Compare
+    recent window events against known-app activity.
+    """
+    now_dt = datetime.now().astimezone()
+    start_ns = _dt_ns(now_dt) - int(HEALTH_WINDOW_SECS * 1e9)
+    end_ns = _dt_ns(now_dt)
+
+    window = _events_in_range(BUCKET_WINDOW, start_ns, end_ns)
+    win_secs = sum(ev["duration"] for ev in window)
+    unknown_secs = sum(
+        ev["duration"]
+        for ev in window
+        if ev["data"].get("app") == "unknown"
+    )
+
+    reasons: list[str] = []
+    if (
+        win_secs > 0
+        and unknown_secs >= DEGRADED_MIN_UNKNOWN_SECS
+        and unknown_secs / win_secs >= DEGRADED_UNKNOWN_SHARE
+    ):
+        reasons.append(
+            "the window watcher stopped seeing app names — restart it"
+        )
+    elif win_secs == 0:
+        web = _events_in_range(BUCKET_WEB, start_ns, end_ns, with_data=False)
+        if sum(ev["duration"] for ev in web) > 0:
+            reasons.append(
+                "no window activity recorded while the browser was in use "
+                "— the window watcher looks stalled"
+            )
+
+    return {"degraded": bool(reasons), "reason": "; ".join(reasons) or None}
 
 
 # ---------------------------------------------------------------------------
@@ -646,10 +953,14 @@ def _summarize_afk(events: list[dict]) -> dict:
 # ---------------------------------------------------------------------------
 
 def _active_events(start_ns: int, end_ns: int) -> list[dict]:
+    """Active events for a range, fetching the buckets for it.
+
+    Commands that need several sub-ranges should fetch once over the union
+    range and use _active_from instead.
+    """
     window = _events_in_range(BUCKET_WINDOW, start_ns, end_ns)
-    afk = _events_in_range(BUCKET_AFK, start_ns, end_ns)
+    not_afk = _afk_periods(start_ns, end_ns, "not-afk")
     flooded = _flood(window, PULSE_SECS)
-    not_afk = _filter_keyvals(afk, "status", ["not-afk"])
     return _filter_period_intersect(flooded, not_afk)
 
 
@@ -687,14 +998,14 @@ def _compute_top_categories(
 
 
 def _compute_top_domains(
-    start_ns: int, end_ns: int, limit: int = 5
+    start_ns: int, end_ns: int, not_afk: list[dict] | None, limit: int = 5
 ) -> list[dict]:
     web = _events_in_range(BUCKET_WEB, start_ns, end_ns)
     if not web:
         return []
     web = _split_url_events(web)
-    afk = _events_in_range(BUCKET_AFK, start_ns, end_ns)
-    not_afk = _filter_keyvals(afk, "status", ["not-afk"])
+    if not_afk is None:
+        not_afk = _afk_periods(start_ns, end_ns, "not-afk")
     intersected = _filter_period_intersect(web, not_afk)
     merged = _merge_events_by_keys(intersected, ["$domain"])
     sorted_ev = _sort_by_duration(merged)
@@ -714,16 +1025,40 @@ def _compute_top_domains(
 def cmd_status() -> dict:
     path = db_path()
     online = path.exists()
-    return {"online": online, "db_path": str(path)}
+    result: dict[str, Any] = {"online": online, "db_path": str(path)}
+    if online:
+        try:
+            result["watcher"] = _watcher_health()
+        except Exception:
+            # Health is best-effort; never make status fail over it.
+            result["watcher"] = {"degraded": False, "reason": None}
+    return result
 
 
 def cmd_today() -> dict:
     start_ns, end_ns = today_range()
-    active = _active_events(start_ns, end_ns)
+    week_ago_start, _ = days_ago_range(7)
+
+    # One fetch per bucket over today + the past 7 days; every sub-range
+    # (today, each past day) is a Python slice of that.  If the wide fetch
+    # was truncated (heavier database than the ceilings cover), fall back to
+    # fetching each range exactly — per-range fetches are always complete.
+    window, win_trunc = _fetch_events(BUCKET_WINDOW, week_ago_start, end_ns)
+    not_afk_week, afk_trunc = _fetch_afk_periods(week_ago_start, end_ns, "not-afk")
+    if win_trunc or afk_trunc:
+        window = None
+        not_afk_week = None
+
+    not_afk_today = (
+        _slice_events(not_afk_week, start_ns, end_ns)
+        if not_afk_week is not None
+        else _afk_periods(start_ns, end_ns, "not-afk")
+    )
+    active = _active_from(window, not_afk_week, start_ns, end_ns)
     categorized = _categorize(active)
 
-    afk_events = _events_in_range(BUCKET_AFK, start_ns, end_ns)
-    afk_summary = _summarize_afk(afk_events)
+    afk_today = _afk_periods(start_ns, end_ns, "afk")
+    afk_summary = _summarize_afk(not_afk_today, afk_today)
 
     # KPIs
     focus_hours = _focus_by_hour(categorized)
@@ -734,8 +1069,9 @@ def cmd_today() -> dict:
     past_days_events: list[list[dict]] = []
     for d in range(1, 8):
         ps, pe = days_ago_range(d)
-        ce = _categorized_active(ps, pe)
-        past_days_events.append(ce)
+        past_days_events.append(
+            _categorize(_active_from(window, not_afk_week, ps, pe))
+        )
 
     today_weekday = datetime.now().astimezone().strftime("%a")
     pattern = _pattern_shift(categorized, past_days_events, today_weekday)
@@ -745,7 +1081,7 @@ def cmd_today() -> dict:
     for ev in sorted(categorized, key=lambda e: e["timestamp_utc"]):
         timeline.append(
             {
-                "timestamp": ev["timestamp"],
+                "timestamp": ev["timestamp_utc"].isoformat(),
                 "duration": ev["duration"],
                 "category": ev["data"].get("$category", ["Uncategorized"]),
             }
@@ -757,7 +1093,9 @@ def cmd_today() -> dict:
     # Top lists
     top_apps = _compute_top_apps(categorized)
     top_categories = _compute_top_categories(categorized)
-    top_domains = _compute_top_domains(start_ns, end_ns)
+    top_domains = _compute_top_domains(
+        start_ns, end_ns, not_afk_today
+    )
 
     return {
         "active_secs": round(afk_summary["active_seconds"], 1),
@@ -789,6 +1127,15 @@ def cmd_week() -> dict:
     start_ns = _to_ns(monday)
     end_ns = _to_ns(next_monday)
 
+    # One fetch per bucket for the whole week; per-day numbers are slices.
+    # On truncation (heavier database than the ceilings cover) pass None so
+    # each day fetches exactly its own range instead.
+    window, win_trunc = _fetch_events(BUCKET_WINDOW, start_ns, end_ns)
+    not_afk, afk_trunc = _fetch_afk_periods(start_ns, end_ns, "not-afk")
+    if win_trunc or afk_trunc:
+        window = None
+        not_afk = None
+
     # Build per-day data for the 7 days of this ISO week
     local_tz = datetime.now().astimezone().tzinfo
     now_local = datetime.now().astimezone()
@@ -796,7 +1143,7 @@ def cmd_week() -> dict:
     all_active_total = 0.0
     best_day: dict | None = None
     days_with_data = 0
-    day_active: list[float] = []
+    all_categorized: list[dict] = []
 
     for d in range(7):
         day_start = monday + timedelta(days=d)
@@ -818,10 +1165,10 @@ def cmd_week() -> dict:
             )
             continue
 
-        categorized = _categorized_active(ds, de)
+        categorized = _categorize(_active_from(window, not_afk, ds, de))
+        all_categorized.extend(categorized)
         total = sum(ev["duration"] for ev in categorized)
         all_active_total += total
-        day_active.append(total)
         days_with_data += 1
 
         if best_day is None or total > best_day["secs"]:
@@ -861,10 +1208,9 @@ def cmd_week() -> dict:
     daily_avg = all_active_total / days_with_data if days_with_data > 0 else 0
 
     # Top lists for 7-day range
-    all_categorized = _categorized_active(start_ns, end_ns)
     top_apps = _compute_top_apps(all_categorized)
     top_categories = _compute_top_categories(all_categorized)
-    top_domains = _compute_top_domains(start_ns, end_ns)
+    top_domains = _compute_top_domains(start_ns, end_ns, not_afk)
 
     return {
         "total_active_secs": round(all_active_total, 1),
@@ -925,12 +1271,18 @@ def cmd_month() -> dict:
     now_local = datetime.now().astimezone()
     today_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
 
-    # Trailing 365 days for heatmap + monthly stats, in one query.
+    # Trailing 365 days for heatmap + monthly stats.  The heatmap only
+    # needs durations, so window payloads stay unparsed; _range_pipeline
+    # bisects automatically if the year-wide fetch exceeds the ceilings.
     year_start = today_start - timedelta(days=364)
-    start_ns = _to_ns(year_start.astimezone(timezone.utc))
-    end_ns = _to_ns((today_start + timedelta(days=1)).astimezone(timezone.utc))
-    year_events = _active_events(start_ns, end_ns)
-    daily = _daily_totals(year_events, year_start, 365)
+    year_end_exclusive = today_start + timedelta(days=1)
+    daily: dict = _range_pipeline(
+        year_start,
+        year_end_exclusive,
+        False,
+        lambda evs, sd, n: _daily_totals(evs, sd, n),
+        lambda a, b: {**a, **b},
+    )
 
     # Build heatmap grid (weeks as columns, Sun..Sat top to bottom)
     grid_end_date = today_start.date()
@@ -980,14 +1332,23 @@ def cmd_month() -> dict:
 
     daily_avg = total_active / active_days if active_days > 0 else 0
 
-    # Top lists for 30-day range
+    # Top lists for 30-day range (need app names, so parsed payloads;
+    # bisected automatically if the range exceeds the ceilings)
     thirty_start = today_start - timedelta(days=29)
-    start_ns = _to_ns(thirty_start.astimezone(timezone.utc))
-    end_ns = _to_ns(today_start.astimezone(timezone.utc))
-    all_categorized = _categorized_active(start_ns, end_ns)
+    all_categorized = _range_pipeline(
+        thirty_start,
+        year_end_exclusive,
+        True,
+        lambda evs, sd, n: _categorize(evs),
+        lambda a, b: a + b,
+    )
     top_apps = _compute_top_apps(all_categorized)
     top_categories = _compute_top_categories(all_categorized)
-    top_domains = _compute_top_domains(start_ns, end_ns)
+    top_domains = _compute_top_domains(
+        _to_ns(thirty_start.astimezone(timezone.utc)),
+        _to_ns(year_end_exclusive.astimezone(timezone.utc)),
+        None,
+    )
 
     return {
         "total_active_secs": round(total_active, 1),

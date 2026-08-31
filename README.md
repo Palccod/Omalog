@@ -30,6 +30,11 @@ popup:
 
   ![Month view](assets/month.png)
 
+If the tracker's window watcher wedges (a known awatcher failure mode: it keeps
+running but only records `unknown` apps), the panel shows a **"Tracking is
+degraded"** banner with a one-click **Restart watcher** button, so you can fix
+tracking without touching a terminal.
+
 Tabs are clickable, and also respond to <kbd>1</kbd>–<kbd>3</kbd> and
 <kbd>←</kbd>/<kbd>→</kbd>. Data refreshes live while the panel is open (today
 every 5 s, week/month every 30 s).
@@ -84,6 +89,12 @@ tracker itself.
   `~/.local/share/activitywatch/aw-server-rust/sqlite.db`. The script is safe
   to re-run and never touches existing data.
 
+  One thing it handles for you: the `activitywatch-bin` package autostarts its
+  own tray (`aw-qt`), whose Python watchers write garbage into the same
+  database buckets (`app: "unknown"` for every window, "always afk"). The
+  setup script stops those watchers and disables that autostart, leaving the
+  `aw-server-rust` + `awatcher` services as the single source of truth.
+
 If you open the panel before tracking exists, it shows a banner with this
 exact command — you can't get lost.
 
@@ -123,8 +134,16 @@ rm ~/.config/systemd/user/aw-server-rust.service ~/.config/systemd/user/aw-awatc
 ```
 
 Optionally remove the packages and binaries
-(`pacman -R activitywatch-bin`, `rm ~/.local/bin/aw-awatcher`). Your activity
-history stays in `~/.local/share/activitywatch/` until you delete it yourself.
+(`pacman -R activitywatch-bin`, `rm ~/.local/bin/aw-awatcher`). If you want the
+bundle's tray back after removing the plugin, delete the autostart override
+the setup script created:
+
+```sh
+rm ~/.config/autostart/aw-qt.desktop
+```
+
+Your activity history stays in `~/.local/share/activitywatch/` until you
+delete it yourself.
 
 ## Security, privacy, and privileges
 
@@ -155,7 +174,8 @@ Service.qml              data fetching, refresh timers, state
 Model.js                 formatting + color helpers
 omalog_data.py           reads the ActivityWatch SQLite DB and runs the
                          Daylog data pipeline (flood, AFK intersect,
-                         categorization, KPIs, aggregation) — stdlib only
+                         categorization, KPIs, aggregation) — stdlib only;
+                         also reports watcher health for the degraded banner
 components/              TabBar, KpiStrip, SectionLabel, TopList,
                          TimelineBarcode, HourlyChart, StackedWeekBars,
                          YearHeatmap

@@ -159,6 +159,82 @@ KeyboardPanel {
                     }
                 }
 
+                // ----- Watcher degraded banner -----
+                Rectangle {
+                    visible: service
+                        ? (service.trackerOnline && service.watcherDegraded)
+                        : false
+                    width: parent.width
+                    height: degradedColumn.implicitHeight + Style.space(20)
+                    radius: Style.cornerRadius
+                    color: Util.alpha(Color.urgent, 0.1)
+
+                    Column {
+                        id: degradedColumn
+                        anchors.centerIn: parent
+                        width: parent.width - Style.space(24)
+                        spacing: Style.space(6)
+
+                        Text {
+                            textFormat: Text.PlainText
+                            width: parent.width
+                            text: "Tracking is degraded"
+                            color: root.fg
+                            font.family: root.fontFamily
+                            font.pixelSize: Style.font.subtitle
+                            font.bold: true
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            text: service && service.degradedReason !== ""
+                                ? service.degradedReason
+                                : "The window watcher stopped reporting properly."
+                            color: Util.alpha(root.fg, 0.6)
+                            font.family: root.fontFamily
+                            font.pixelSize: Style.font.bodySmall
+                        }
+
+                        Row {
+                            spacing: Style.space(10)
+
+                            Rectangle {
+                                width: restartLabel.implicitWidth + Style.space(16)
+                                height: restartLabel.implicitHeight + Style.space(8)
+                                radius: Style.cornerRadius
+                                color: Util.alpha(Color.urgent, 0.25)
+
+                                Text {
+                                    id: restartLabel
+                                    anchors.centerIn: parent
+                                    textFormat: Text.PlainText
+                                    text: "Restart watcher"
+                                    color: root.fg
+                                    font.family: root.fontFamily
+                                    font.pixelSize: Style.font.bodySmall
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: if (service) service.restartWatcher()
+                                }
+                            }
+
+                            Text {
+                                textFormat: Text.PlainText
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "systemctl --user restart aw-awatcher"
+                                color: Util.alpha(root.fg, 0.4)
+                                font.family: root.fontFamily
+                                font.pixelSize: Style.font.caption
+                            }
+                        }
+                    }
+                }
+
                 // ----- Loading state -----
                 Text {
                     textFormat: Text.PlainText
