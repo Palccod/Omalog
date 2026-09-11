@@ -88,13 +88,17 @@ def _fetch_events(
     start_ns: int,
     end_ns: int,
     with_data: bool = True,
+    *,
+    duration_limit_secs: float | None = None,
+    retain_latest: bool = False,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Fetch events overlapping [start_ns, end_ns), plus a truncation flag.
 
     Truncated is True when the row cap or the retained-event budget cut the
     fetch short (newest rows win).  Callers that need complete coverage of a
     wide range must then fall back to fetching narrower sub-ranges, where
-    both caps are far out of reach.
+    both caps are far out of reach. duration_limit_secs overrides the normal
+    per-event cap; retain_latest keeps the recent end when applying that cap.
     """
     conn = _get_conn()
     bids = _bucket_ids(bucket_prefix)
@@ -122,10 +126,17 @@ def _fetch_events(
         et_ns = min(r["endtime"], end_ns)
         if et_ns <= st_ns:
             continue
+        st_ns, dur = _bounded_period(
+            st_ns,
+            et_ns,
+            (
+                duration_limit_secs
+                if duration_limit_secs is not None
+                else MAX_EVENT_DURATION_SECS
+            ),
+            retain_latest,
+        )
         ts = _ns_to_dt(st_ns)
-        dur = (et_ns - st_ns) / 1e9
-        if dur > MAX_EVENT_DURATION_SECS:
-            dur = MAX_EVENT_DURATION_SECS
         raw_data = r["data"] or ""
         if not with_data or len(raw_data) > MAX_EVENT_DATA_BYTES:
             data = {}
@@ -191,9 +202,13 @@ def _fetch_afk_periods(
             et_ns = min(r["endtime"], end_ns)
             if et_ns <= st_ns:
                 continue
-            dur = min((et_ns - st_ns) / 1e9, MAX_EVENT_DURATION_SECS)
-            if status == "not-afk":
-                dur = min(dur, MAX_NOTAFK_PERIOD_SECS)
+            is_not_afk = status == "not-afk"
+            st_ns, dur = _bounded_period(
+                st_ns,
+                et_ns,
+                MAX_NOTAFK_PERIOD_SECS if is_not_afk else MAX_EVENT_DURATION_SECS,
+                retain_latest=is_not_afk,
+            )
             periods.append(
                 {
                     "timestamp_utc": _ns_to_dt(st_ns),
@@ -203,21 +218,27 @@ def _fetch_afk_periods(
             if len(periods) >= MAX_AFK_PERIODS:
                 break
     else:
-        evs, truncated = _fetch_events(BUCKET_AFK, start_ns, end_ns)
+        is_not_afk = status == "not-afk"
+        evs, truncated = _fetch_events(
+            BUCKET_AFK,
+            start_ns,
+            end_ns,
+            duration_limit_secs=(
+                MAX_NOTAFK_PERIOD_SECS if is_not_afk else MAX_EVENT_DURATION_SECS
+            ),
+            retain_latest=is_not_afk,
+        )
         for ev in evs:
             if ev["data"].get("status") == status:
-                dur = ev["duration"]
-                if status == "not-afk":
-                    dur = min(dur, MAX_NOTAFK_PERIOD_SECS)
                 periods.append(
                     {
                         "timestamp_utc": ev["timestamp_utc"],
-                        "duration": dur,
+                        "duration": ev["duration"],
                     }
                 )
         if truncated:
             return periods, True
-    periods.reverse()
+    periods.sort(key=lambda period: period["timestamp_utc"])
     return periods, len(periods) >= MAX_AFK_PERIODS
 
 
@@ -241,6 +262,22 @@ def _dt_ns(dt: datetime) -> int:
 
 def _to_ns(dt: datetime) -> int:
     return _dt_ns(dt)
+
+
+def _bounded_period(
+    start_ns: int,
+    end_ns: int,
+    duration_limit_secs: float,
+    retain_latest: bool = False,
+) -> tuple[int, float]:
+    """Return a duration-capped period, optionally keeping its recent tail."""
+    limit_ns = int(duration_limit_secs * 1e9)
+    if end_ns - start_ns > limit_ns:
+        if retain_latest:
+            start_ns = end_ns - limit_ns
+        else:
+            end_ns = start_ns + limit_ns
+    return start_ns, (end_ns - start_ns) / 1e9
 
 
 def _local_midnight(days_ago: int = 0) -> datetime:
@@ -307,9 +344,8 @@ MAX_INTERSECT_OUTPUT_EVENTS = 200_000
 # A not-afk stretch means input arrived within the idle threshold without a
 # break.  A wedged awatcher (stale Wayland connection, bogus heartbeat
 # timestamps) emits single "not-afk" events claiming 17-68h of continuous
-# input, which would fabricate 24h active days.  Real marathons beyond this
-# cap lose the excess; everything a working idle watcher produces is far
-# below it.
+# input, which would fabricate 24h active days. Keep only the most recent part
+# so a live heartbeat crossing midnight still contributes to the current day.
 MAX_NOTAFK_PERIOD_SECS = 10 * 3600.0
 
 
